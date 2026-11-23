@@ -61,10 +61,13 @@ public class PluginManager {
 
     private final DataSource dataSource;
     private final Environment environment;
+    private final com.nm.plugin.api.SecretCipher secretCipher;
 
-    public PluginManager(DataSource dataSource, Environment environment) {
+    public PluginManager(DataSource dataSource, Environment environment,
+                         com.nm.plugin.api.SecretCipher secretCipher) {
         this.dataSource = dataSource;
         this.environment = environment;
+        this.secretCipher = secretCipher;
     }
 
     /** 由 Spring 生命周期回调触发（见 PluginRouteConfiguration）。 */
@@ -202,6 +205,11 @@ public class PluginManager {
         @Override
         public List<RegistrationGuard> getGuards() {
             return PluginManager.this.getGuards();
+        }
+
+        @Override
+        public com.nm.plugin.api.SecretCipher getSecretCipher() {
+            return secretCipher;
         }
 
         @Override

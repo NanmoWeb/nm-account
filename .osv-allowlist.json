@@ -1,0 +1,15 @@
+{
+  "_comment": "已评估为「本代码路径不可达」的漏洞豁免清单。每条必须写明原因与失效条件，新增前请先确认不可利用性。",
+  "allow": [
+    {
+      "id": "GHSA-j9f9-w8pj-32f8",
+      "package": "org.springframework:spring-webmvc:6.2.x",
+      "reason": "Spring Framework 6.2 分支无修复版本（仅 7.0.9+）。漏洞是 SSE 流在渲染 view 片段时被污染，需要应用使用 SseEmitter + 服务端模板片段渲染；本项目未使用 SSE 与任何模板引擎（页面为手写 HTML 字符串），代码路径不可达。升级到 Spring 7 时该项自动消失。"
+    },
+    {
+      "id": "GHSA-pc63-qcmh-9cmg",
+      "package": "org.springframework:spring-webmvc:6.2.x",
+      "reason": "仅影响 XsltView 的路径限制（修复于 7.0.9）。本项目没有任何 XsltView / XSLT 视图配置，代码路径不可达。"
+    }
+  ]
+}

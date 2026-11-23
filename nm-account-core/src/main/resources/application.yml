@@ -12,6 +12,19 @@ spring:
 server:
   port: 8080
 
+# 应用安全相关配置
+app:
+  # 会话 Cookie 是否带 Secure（本地 http 调试可设 COOKIE_SECURE=false）
+  cookie-secure: ${COOKIE_SECURE:true}
+  # HTTPS 请求是否下发 HSTS
+  hsts-enabled: ${HSTS_ENABLED:true}
+  # 配置加密密钥文件（未设置 APP_SECRET 时使用；首次启动自动生成）
+  secret-key-file: ${APP_DATA_DIR:./data}/secret.key
+
+# 空库引导管理员：未设置 INIT_ADMIN_PASSWORD 时生成随机密码并打印到日志
+# INIT_ADMIN_USER: admin
+# INIT_ADMIN_PASSWORD: 请通过环境变量注入，勿写入版本库
+
 # 插件配置示例：oauth 插件令牌有效期（小时）
 plugins:
   oauth-server:

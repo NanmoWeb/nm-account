@@ -311,3 +311,68 @@ bindingService.findByIdentity(identity)
 3. `invalid_client` 触发条件（排查入口）：`oauth_client` 表查不到该 client_id，
    或请求 redirect_uri 与登记值不完全一致 —— redirect_uri 为逗号分隔白名单、逐个精确匹配
    （协议/域名/端口/路径必须完全相同）。
+
+## 十八、升级 Spring Boot 3.5 与覆盖 BOM 版本（坑位）
+
+1. **只改 `<properties>` 里的 `tomcat.version` 不生效**：本项目用
+   `dependencyManagement` **import** `spring-boot-dependencies`，BOM 内部的 `${tomcat.version}`
+   在校验/解析时已用自身属性完成，父 POM 的同名属性影响不到它（只有继承
+   `spring-boot-starter-parent` 时才生效）。
+   正确做法：在 `dependencyManagement` 中**直接声明**具体 artifact 的 `<version>`，
+   直接声明优先级高于 import：
+
+   ```xml
+   <dependency>
+     <groupId>org.apache.tomcat.embed</groupId>
+     <artifactId>tomcat-embed-core</artifactId>
+     <version>${tomcat.override.version}</version>
+   </dependency>
+   ```
+
+2. **jackson-annotations 不跟 2.x 主线同版本**：Spring Boot 3.5 带的是
+   `jackson-annotations:2.21`（无 `2.21.7`），`jackson-module-parameter-names` 也没有
+   `2.21.7` 发布。只覆盖 `jackson-core` / `jackson-databind` / `jackson-datatype-*` 即可，
+   否则会因 artifact 不存在而 `Could not find artifact` 构建失败。
+
+3. 验证升级结果，别只看 `BUILD SUCCESS`：
+
+   ```bash
+   unzip -l nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar \
+     | grep -oE "(tomcat-embed-core|spring-webmvc|jackson-databind|postgresql|logback-core)-[0-9.]+\.jar"
+   ```
+
+4. Spring Boot 3.5 + Spring 6.2 在 JDK 25 运行镜像上工作正常（本次线上实测启动 15.5s）。
+
+## 十九、安全加固相关的运行配置
+
+| 配置/环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `INIT_ADMIN_PASSWORD` | 空 | 空库引导管理员的初始密码；不设则生成随机密码打印到日志 |
+| `INIT_ADMIN_USER` | `admin` | 同上，账号名 |
+| `APP_SECRET` | 空 | 配置加密主密钥；设置后不再使用密钥文件 |
+| `APP_DATA_DIR` | `./data` | 密钥文件目录（容器内 `/app` 为工作目录，即 `/app/data`） |
+| `COOKIE_SECURE` | `true` | 会话 Cookie 的 `Secure` 标记，本地 http 调试可设 `false` |
+| `HSTS_ENABLED` | `true` | HTTPS 请求是否下发 HSTS |
+
+- `data/secret.key` 是 Turnstile secret 等密文的解密密钥，**必须随备份保留**；
+  丢失后需在管理后台重新保存一次相关 secret（旧密文无法恢复）。
+- 登录失败限流：同 IP + 用户名连续失败 5 次锁定 15 分钟（`429` + `Retry-After`）。
+  单实例内存实现，多实例部署需换共享存储。
+- 依赖漏洞扫描（本地手工可跑）：
+
+  ```bash
+  python3 scripts/osv_scan.py --jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar --fail-on HIGH
+  ```
+
+  豁免必须写进 `.osv-allowlist.json` 并注明「为何不可达 + 何时失效」。
+
+## 二十、GitHub Actions CI
+
+`.github/workflows/ci.yml` 三个 job：
+
+1. **account**：JDK 17 + Maven 缓存，`mvn -DskipTests package`，产出 core 与三个插件 jar。
+2. **halo-plugin**：JDK 21 + Gradle，`./gradlew build -x test`（Gradle 内部会下载 Node 22 并
+   `npm install` + `vite build`）。仓库已包含 `gradle-wrapper.jar`，`.gitignore` 用
+   `!**/gradle/wrapper/gradle-wrapper.jar` 显式放行（单写 `!gradle/...` 匹配不到嵌套路径）。
+3. **security**：下载 core jar 后跑 `scripts/osv_scan.py`，`--fail-on HIGH` 阻断构建，
+   报告作为 artifact 保留 30 天。

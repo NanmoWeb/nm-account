@@ -2,15 +2,21 @@ package com.nm.core.config;
 
 import javax.sql.DataSource;
 
+import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.util.List;
+
+import com.nm.plugin.api.SecretCipher;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
@@ -36,10 +42,13 @@ public class DatabaseInitializer implements SmartInitializingSingleton {
 
     private final DataSource dataSource;
     private final Environment environment;
+    private final SecretCipher secretCipher;
 
-    public DatabaseInitializer(DataSource dataSource, Environment environment) {
+    public DatabaseInitializer(DataSource dataSource, Environment environment,
+                               SecretCipher secretCipher) {
         this.dataSource = dataSource;
         this.environment = environment;
+        this.secretCipher = secretCipher;
     }
 
     @Override
@@ -71,6 +80,77 @@ public class DatabaseInitializer implements SmartInitializingSingleton {
         } catch (Exception e) {
             log.error("[db] 数据库初始化脚本执行失败: {}", e.getMessage(), e);
             throw new IllegalStateException("数据库初始化脚本执行失败，已中止启动", e);
+        }
+
+        // 3) 空库引导管理员账号（不再由 data.sql 预置默认口令）
+        bootstrapAdminIfEmpty();
+
+        // 4) 历史明文 secret 迁移为密文
+        encryptPlaintextSecrets();
+    }
+
+    /**
+     * 仅在 {@code nm_user} 为空时创建初始管理员。
+     *
+     * <p>密码来源：环境变量 {@code INIT_ADMIN_PASSWORD}；未设置则生成一次性随机密码
+     * 并输出到日志（WARN）。已存在的数据库不受影响，避免「重建库即回退弱口令」。</p>
+     */
+    private void bootstrapAdminIfEmpty() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        Integer count = jdbc.queryForObject("SELECT count(*) FROM nm_user", Integer.class);
+        if (count != null && count > 0) {
+            return;
+        }
+        String username = environment.getProperty("INIT_ADMIN_USER", "admin");
+        String configured = environment.getProperty("INIT_ADMIN_PASSWORD");
+        boolean generated = configured == null || configured.isBlank();
+        String password = generated ? randomPassword() : configured;
+
+        jdbc.update("INSERT INTO nm_user(username, password_hash, real_name, role) VALUES (?,?,?,?)",
+                username, new BCryptPasswordEncoder().encode(password), "系统管理员", "admin");
+
+        if (generated) {
+            log.warn("");
+            log.warn("==============================================================");
+            log.warn("  已初始化管理员账号（用户表为空，密码为一次性随机值）");
+            log.warn("    用户名 : {}", username);
+            log.warn("    密码   : {}", password);
+            log.warn("  请登录后立即修改密码；也可通过环境变量 INIT_ADMIN_PASSWORD 指定初始密码。");
+            log.warn("==============================================================");
+            log.warn("");
+        } else {
+            log.info("[db] 已按 INIT_ADMIN_PASSWORD 初始化管理员账号: {}", username);
+        }
+    }
+
+    /** 生成 16 位随机密码（去掉易混淆字符）。 */
+    private static String randomPassword() {
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+        SecureRandom random = new SecureRandom();
+        StringBuilder sb = new StringBuilder(16);
+        for (int i = 0; i < 16; i++) {
+            sb.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        }
+        return sb.toString();
+    }
+
+    /** 把 nm_setting 中仍是明文的 {@code *.secret} 就地加密（幂等）。 */
+    private void encryptPlaintextSecrets() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        List<java.util.Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT setting_key, setting_value FROM nm_setting WHERE setting_key LIKE '%.secret'");
+        int migrated = 0;
+        for (java.util.Map<String, Object> row : rows) {
+            String value = (String) row.get("setting_value");
+            if (value == null || value.isBlank() || secretCipher.isEncrypted(value)) {
+                continue;
+            }
+            jdbc.update("UPDATE nm_setting SET setting_value = ? WHERE setting_key = ?",
+                    secretCipher.encrypt(value), row.get("setting_key"));
+            migrated++;
+        }
+        if (migrated > 0) {
+            log.info("[secret] 已将 {} 条明文 secret 配置加密存储", migrated);
         }
     }
 

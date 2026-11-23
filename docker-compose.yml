@@ -24,8 +24,15 @@ services:
       DB_NAME: nm_account
       DB_USER: nm
       DB_PASSWORD: nm_password
+      # 空库引导管理员密码（不设置则生成随机密码并打印到日志）
+      # INIT_ADMIN_PASSWORD: 请改成强密码
+      # 配置加密密钥（可选；未设置则自动生成到 /app/data/secret.key）
+      # APP_SECRET: 请改成随机长串
+    volumes:
+      - appdata:/app/data
     ports:
       - "8080:8080"
 
 volumes:
   pgdata:
+  appdata:

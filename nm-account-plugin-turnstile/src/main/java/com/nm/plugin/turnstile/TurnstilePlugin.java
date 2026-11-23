@@ -86,7 +86,15 @@ public class TurnstilePlugin implements Plugin {
     private String setting(String key) {
         List<String> values = jdbc.queryForList(
                 "SELECT setting_value FROM nm_setting WHERE setting_key = ?", String.class, key);
-        return values.isEmpty() ? null : values.get(0);
+        if (values.isEmpty()) {
+            return null;
+        }
+        String value = values.get(0);
+        // secret 类配置以密文入库，读取时解密（历史明文会被原样返回，便于平滑迁移）
+        if (key.endsWith(".secret") && value != null) {
+            return ctx.getSecretCipher().decrypt(value);
+        }
+        return value;
     }
 
     private static boolean isBlank(String s) {

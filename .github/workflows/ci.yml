@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  account:
+    name: 账号站构建 · Maven / JDK 17
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: 编译打包（含插件模块）
+        run: mvn -B -ntp -DskipTests package
+
+      - name: 校验产物
+        run: |
+          set -e
+          ls -lh nm-account-core/target/nm-core-*.jar
+          for module in oauth register turnstile; do
+            ls -lh nm-account-plugin-$module/target/nm-plugin-$module-*.jar
+          done
+
+      - name: 上传核心 jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: nm-core-jar
+          path: nm-account-core/target/nm-core-*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  halo-plugin:
+    name: Halo 插件构建 · Gradle / JDK 21
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: halo-plugin-oauth-register
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: 设置 Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 构建插件（含控制台 UI）
+        run: ./gradlew --no-daemon build -x test
+
+      - name: 上传插件 jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: halo-plugin-jar
+          path: halo-plugin-oauth-register/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  security:
+    name: 依赖漏洞扫描 · OSV
+    runs-on: ubuntu-latest
+    needs: account
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载核心 jar
+        uses: actions/download-artifact@v4
+        with:
+          name: nm-core-jar
+          path: build-artifacts
+
+      - name: 扫描依赖漏洞
+        run: |
+          python3 scripts/osv_scan.py \
+            --jar build-artifacts/nm-core-1.0.0-SNAPSHOT.jar \
+            --allowlist .osv-allowlist.json \
+            --fail-on HIGH \
+            --report osv-report.md
+
+      - name: 上传扫描报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: osv-report
+          path: osv-report.md
+          if-no-files-found: ignore
+          retention-days: 30

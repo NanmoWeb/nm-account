@@ -1,9 +1,9 @@
 # 安全审计报告 — NM Account
 
 - 审计对象：`nm-account`（账号站：core + plugin-api/oauth/register/turnstile）与 `halo-plugin-oauth-register`（Halo 注册门禁插件）
-- 审计日期：2026-11-23
+- 审计日期：2026-11-23（**当日已修复，见第 6 节**）
 - 审计方式：依赖清单比对（OSV.dev / GitHub Security Advisory 数据库）+ 源码人工审查 + 线上实测
-- 结论：**未发现 Log4Shell 类可直接远程代码执行的漏洞**；但存在 **1 个高危配置问题（默认口令仍在生产使用）** 与 **一批已过期依赖**，建议按第 3 节优先级修复。
+- 结论：**未发现 Log4Shell 类可直接远程代码执行的漏洞**；存在 **1 个高危配置问题（默认口令仍在生产使用，按用户要求暂缓改密）** 与 **一批已过期依赖（已升级）**。
 
 ---
 
@@ -11,18 +11,21 @@
 
 | 编号 | 问题 | 级别 | 状态 |
 |---|---|---|---|
-| C-1 | 生产环境仍使用默认口令 `admin/admin123` | **严重** | 已实测确认，待修复 |
-| C-2 | `data.sql` 每次启动幂等插入默认管理员 | **高** | 代码缺陷，待修复 |
-| C-3 | 登录接口无失败次数限制 / 无锁定 | **中** | 待加固 |
-| C-4 | 会话 Cookie 未设置 `Secure`；无 HSTS | **中** | 待加固 |
-| C-5 | 缺少安全响应头（CSP / X-Frame-Options 等），可被点击劫持 | **低** | 待加固 |
-| C-6 | Turnstile secret 以明文存于 `nm_setting` | **低** | 待加固 |
-| D-1 | Tomcat Embed 10.1.31（最新 10.1.5x） | **高** | 依赖过期 |
-| D-2 | Spring Framework 6.1.14（6.1.x 分支已 EOL） | **中高** | 依赖过期 |
-| D-3 | jackson-databind 2.17.2 | **中** | 依赖过期 |
-| D-4 | PostgreSQL JDBC 42.7.4 | **中** | 依赖过期 |
-| D-5 | Logback 1.5.11 | **低** | 依赖过期 |
+| C-1 | 生产环境仍使用默认口令 `admin/admin123` | **严重** | **未修复（用户要求暂缓）** |
+| C-2 | `data.sql` 每次启动幂等插入默认管理员 | **高** | ✅ 已修复 |
+| C-3 | 登录接口无失败次数限制 / 无锁定 | **中** | ✅ 已修复 |
+| C-4 | 会话 Cookie 未设置 `Secure`；无 HSTS | **中** | ✅ 已修复 |
+| C-5 | 缺少安全响应头（CSP / X-Frame-Options 等），可被点击劫持 | **低** | ✅ 已修复 |
+| C-6 | Turnstile secret 以明文存于 `nm_setting` | **低** | ✅ 已修复 |
+| D-1 | Tomcat Embed 10.1.31（最新 10.1.5x） | **高** | ✅ 已升至 10.1.62 |
+| D-2 | Spring Framework 6.1.14（6.1.x 分支已 EOL） | **中高** | ✅ 已升至 6.2.19 |
+| D-3 | jackson-databind 2.17.2 | **中** | ✅ 已升至 2.21.7 |
+| D-4 | PostgreSQL JDBC 42.7.4 | **中** | ✅ 已升至 42.7.15 |
+| D-5 | Logback 1.5.11 | **低** | ✅ 已升至 1.5.34 |
 | — | **Log4Shell（CVE-2021-44228 / 45046 / 45105）** | **不适用** | 未引入 `log4j-core` |
+
+> 修复后复扫结果：37 个运行时依赖中仅剩 3 条记录 —— 1 条 MODERATE（log4j-api 序列化编码，非 RCE），
+> 2 条 CRITICAL 属 Spring 6.2 分支无修复版本且代码路径不可达，已在 `.osv-allowlist.json` 中登记豁免理由。
 
 ---
 
@@ -245,3 +248,72 @@ ResponseCookie.from("nm_token", token)
 > <logback.version>1.5.19</logback.version>
 > ```
 > 但 Spring Framework 6.1.14 自身的多项修复只存在于 6.2.x，**只能靠升 Boot 解决**。
+
+---
+
+## 6. 修复记录（2026-11-23）
+
+### 6.1 依赖升级
+
+| 组件 | 修复前 | 修复后 | 方式 |
+|---|---|---|---|
+| Spring Boot | 3.3.5 | **3.5.16** | 父 POM `spring-boot.version` |
+| Spring Framework | 6.1.14 | **6.2.19** | 随 Boot |
+| Tomcat Embed | 10.1.31 | **10.1.62** | dependencyManagement 显式覆盖 |
+| jackson (core/databind/datatype) | 2.17.2 | **2.21.7** | dependencyManagement 显式覆盖 |
+| PostgreSQL JDBC | 42.7.4 | **42.7.15** | dependencyManagement 显式覆盖 |
+| Logback | 1.5.11 | **1.5.34** | 随 Boot |
+
+> 注意：以 `dependencyManagement` **import** 方式引入 Boot BOM 时，在本项目 `<properties>`
+> 里写 `tomcat.version` / `jackson-bom.version` **不生效**（BOM 内部已自行解析这些属性）。
+> 必须像本项目一样，在 `dependencyManagement` 中显式声明具体 artifact 的 `<version>`，
+> 直接声明优先级高于 import。
+
+### 6.2 C-2 种子账号（`DatabaseInitializer`）
+
+- `data.sql` 只保留演示 OAuth 客户端，**不再插入任何账号**。
+- 启动时若 `nm_user` 为空：用 `INIT_ADMIN_PASSWORD`（可选 `INIT_ADMIN_USER`）创建 admin；
+  未设置则生成 16 位随机密码并以 WARN 级横幅打印到日志。
+- 已存在的库不受影响，彻底消除「重建库即回退弱口令」。
+
+### 6.3 C-3 登录限流（`LoginRateLimiter`）
+
+- 维度：客户端 IP + 用户名；连续失败 5 次锁定 15 分钟，返回 `429` + `Retry-After`。
+- 登录成功即清零；表大小上限 2 万条并在写入时清理过期条目。
+- 客户端 IP 解析顺序：`CF-Connecting-IP` → `X-Real-IP` → `X-Forwarded-For` **最后一段**（代理追加、
+  客户端无法伪造）→ `remoteAddr`。
+- 单实例内存实现；多实例部署需换 Redis 等共享存储。
+
+### 6.4 C-4 会话 Cookie 与 HSTS
+
+- `nm_token` 增加 `Secure`（`app.cookie-secure`，默认 true，本地 http 调试可置 false）；
+  退出登录时用相同属性清除，保证能删干净。
+- HTTPS 请求下发 `Strict-Transport-Security: max-age=31536000; includeSubDomains`
+  （通过 `X-Forwarded-Proto` / `Forwarded` 判断原始协议）。
+
+### 6.5 C-5 安全响应头（`SecurityHeadersFilter`）
+
+统一注入：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、
+`Referrer-Policy: no-referrer`、`Permissions-Policy` 收紧、
+CSP（`frame-ancestors 'none'`、`object-src 'none'`、`form-action 'self'`，
+脚本/样式放行 `'unsafe-inline'` 与 `challenges.cloudflare.com`，以兼容现有手写页面与 Turnstile）。
+
+> 后续若把手写页面的内联脚本迁移到外部文件，可去掉 `script-src` 的 `'unsafe-inline'`，进一步收紧。
+
+### 6.6 C-6 Turnstile secret 加密（`SecretCipherImpl`）
+
+- AES-256-GCM，密文格式 `enc:v1:base64(IV‖ciphertext‖tag)`，每次加密使用随机 IV。
+- 密钥来源：`APP_SECRET`（优先）→ 密钥文件 `app.secret-key-file`（默认 `./data/secret.key`，
+  首次启动自动生成、权限 600）。
+- 插件通过 `PluginContext.getSecretCipher()` 加解密，不接触密钥；
+  `AccountService` 对 `*.secret` 键在写入时加密、读取时解密。
+- 启动时自动扫描 `nm_setting` 中仍是明文的 `*.secret` 并就地加密（幂等），
+  线上已验证迁移后解密值与迁移前 md5 完全一致。
+
+> ⚠️ **密钥文件必须纳入备份**。丢失 `data/secret.key`（或更换 `APP_SECRET`）会导致
+> 已加密配置无法解密，需在管理后台重新保存一次 Turnstile secret。
+
+### 6.7 仍未修复
+
+**C-1（默认口令）按用户要求暂缓。** 该账号为 `role=admin`，可直接登录管理后台并代表用户同意
+OAuth 授权，建议尽快改密并核查 `access_token` 表中的异常会话。

@@ -9,18 +9,25 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import com.nm.plugin.api.SecretCipher;
+
 /**
  * 核心账户业务：登录、令牌签发与校验、账户查询、角色判定。
- * 仅操作 nm_user / access_token 表。
+ * 仅操作 nm_user / access_token / nm_setting 表。
  */
 @Service
 public class AccountService {
 
+    /** 需要加密存储的配置键后缀（如 turnstile.secret）。 */
+    private static final String SECRET_SUFFIX = ".secret";
+
     private final JdbcTemplate jdbc;
+    private final SecretCipher secretCipher;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
-    public AccountService(JdbcTemplate jdbc) {
+    public AccountService(JdbcTemplate jdbc, SecretCipher secretCipher) {
         this.jdbc = jdbc;
+        this.secretCipher = secretCipher;
     }
 
     public record LoginResult(boolean success, String token, String username, String message) {
@@ -127,22 +134,34 @@ public class AccountService {
 
     /* ---------- 通用键值配置（供插件与后台共享，如 Turnstile sitekey/secret） ---------- */
 
+    /** 读取配置；{@code *.secret} 类配置自动解密后返回（仅供管理员后台展示）。 */
     public Map<String, String> getSettings() {
         return jdbc.query("SELECT setting_key, setting_value FROM nm_setting ORDER BY setting_key",
                 rs -> {
                     Map<String, String> map = new LinkedHashMap<>();
                     while (rs.next()) {
-                        map.put(rs.getString("setting_key"), rs.getString("setting_value"));
+                        String key = rs.getString("setting_key");
+                        String value = rs.getString("setting_value");
+                        if (key != null && key.endsWith(SECRET_SUFFIX) && value != null) {
+                            value = secretCipher.decrypt(value);
+                        }
+                        map.put(key, value);
                     }
                     return map;
                 });
     }
 
-    /** 批量写入配置（upsert）。 */
+    /** 批量写入配置（upsert）；{@code *.secret} 类配置加密后入库。 */
     public void saveSettings(Map<String, String> settings) {
-        settings.forEach((k, v) -> jdbc.update(
-                "INSERT INTO nm_setting(setting_key, setting_value) VALUES (?,?) "
-                        + "ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value",
-                k, v == null ? "" : v));
+        settings.forEach((k, v) -> {
+            String value = v == null ? "" : v;
+            if (k != null && k.endsWith(SECRET_SUFFIX) && !value.isBlank()) {
+                value = secretCipher.encrypt(value);
+            }
+            jdbc.update(
+                    "INSERT INTO nm_setting(setting_key, setting_value) VALUES (?,?) "
+                            + "ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value",
+                    k, value);
+        });
     }
 }

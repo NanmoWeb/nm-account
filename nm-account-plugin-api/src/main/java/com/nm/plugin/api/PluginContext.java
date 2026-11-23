@@ -50,6 +50,12 @@ public interface PluginContext {
     /** 获取所有已注册的守卫。 */
     List<RegistrationGuard> getGuards();
 
+    /**
+     * 获取敏感配置加解密能力（AES-GCM）。
+     * 插件不应自行保存密钥，统一通过该能力处理 secret 类配置。
+     */
+    SecretCipher getSecretCipher();
+
     /** 记录日志（委托宿主统一日志格式）。 */
     PluginContext log(String message);
 }
