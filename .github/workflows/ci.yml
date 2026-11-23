@@ -35,9 +35,8 @@ jobs:
         run: |
           set -e
           ls -lh nm-account-core/target/nm-core-*.jar
-          for module in oauth register turnstile; do
-            ls -lh nm-account-plugin-$module/target/nm-plugin-$module-*.jar
-          done
+          ls -lh nm-account-plugin-api/target/nm-plugin-api-*.jar
+          # 插件实现（oauth/register/turnstile）在 NanmoWeb/nm-account-plugins 仓库构建
 
       - name: 上传核心 jar
         uses: actions/upload-artifact@v4
