@@ -155,7 +155,12 @@ public class AccountService {
     public void saveSettings(Map<String, String> settings) {
         settings.forEach((k, v) -> {
             String value = v == null ? "" : v;
-            if (k != null && k.endsWith(SECRET_SUFFIX) && !value.isBlank()) {
+            boolean secret = k != null && k.endsWith(SECRET_SUFFIX);
+            // 前端回传的是「解密失败哨兵值」时跳过：不能把无法解密误当成用户要清空
+            if (secret && SecretCipher.DECRYPT_FAILED.equals(value)) {
+                return;
+            }
+            if (secret && !value.isBlank()) {
                 value = secretCipher.encrypt(value);
             }
             jdbc.update(

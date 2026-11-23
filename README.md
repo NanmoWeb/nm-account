@@ -39,7 +39,7 @@ Halo 注册门禁插件                        → https://github.com/NanmoWeb/h
 - 用户名 + 密码登录，BCrypt 散列存储；会话同时支持 `HttpOnly Cookie` 与 `Authorization: Bearer`
 - 个人中心自助改密；管理员可创建/删除账号
 - 注册要求真实姓名 + 证件号（借书证号含校验位规则），支持查重
-- 登录失败限流（同 IP + 用户名 5 次失败锁 15 分钟）
+- 登录失败限流（同 IP + 用户名维度，阈值/锁定时长可在管理后台配置，默认 5 次锁定 15 分钟）
 
 **OAuth 2.0 授权服务器**
 
@@ -182,7 +182,6 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `APP_DATA_DIR` | `./data` | 密钥文件目录 |
 | `app.secret-key-file` | `${APP_DATA_DIR}/secret.key` | AES 密钥文件，首次启动自动生成（600 权限） |
 | `COOKIE_SECURE` | `true` | 会话 Cookie 的 `Secure`；本地 http 调试可设 `false` |
-| `HSTS_ENABLED` | `true` | HTTPS 请求是否下发 HSTS |
 | `PLUGIN_DIR` / `plugin.dir` | `plugins` | 插件 jar 目录 |
 
 > ⚠️ `data/secret.key` 是 Turnstile secret 等密文的解密密钥，**必须随备份保留**。
@@ -288,7 +287,7 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | OAuth | `redirect_uri` 逗号白名单**精确匹配**；授权码一次性 10 分钟；`state` 原样回传 |
 | 客户端密钥 | `client_secret` 存 BCrypt；比较用 `matches()` |
 | 敏感配置 | `*.secret` 以 AES-256-GCM 加密入库（`APP_SECRET` 或密钥文件） |
-| 响应头 | CSP、`X-Frame-Options: DENY`、`nosniff`、`Referrer-Policy`、`Permissions-Policy`、HSTS |
+| 响应头 | CSP、`X-Frame-Options: DENY`、`nosniff`、`Referrer-Policy`、`Permissions-Policy`（HSTS 由反向代理下发，应用不参与） |
 | 权限 | `admin` 角色校验；登录/注册接口公开但受限流与守卫保护 |
 
 已知待办：默认管理员口令需在首次登录后修改；单实例限流为内存实现（多实例需换 Redis）。
@@ -310,7 +309,7 @@ docker compose up -d
 
 - 容器工作目录 `/app`，密钥文件落在 `/app/data`，**该目录需挂载持久卷**。
 - 反向代理必须透传 `X-Forwarded-Proto`、`X-Forwarded-Host`；Cloudflare 场景下限流会优先取
-  `CF-Connecting-IP`。否则 Cookie `Secure`、HSTS 判定与限流维度都会出错。
+  `CF-Connecting-IP`。否则 Cookie `Secure` 判定与限流维度都会出错；HSTS 也由该层负责下发。
 - 升级插件 = 替换 `plugins/*.jar` 后重启；核心升级 = 替换 fat jar。
 - 详细排错手册（数据库连接、OAuth 回调 500、静态资源缓存等坑位）见 [DEPLOY.md](DEPLOY.md)。
 

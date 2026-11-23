@@ -12,6 +12,15 @@ package com.nm.plugin.api;
  */
 public interface SecretCipher {
 
+    /**
+     * 解密失败时的哨兵值。
+     *
+     * <p>不能用空串表示失败：空串在业务上意味着「用户主动清空该配置」，
+     * 一旦把解密失败当成空串，管理页会显示为空，保存时就会把原密文覆盖掉，
+     * 造成不可逆的配置丢失。调用方必须把该哨兵值当作「读取失败」处理。</p>
+     */
+    String DECRYPT_FAILED = "!decrypt-failed!";
+
     /** 加密明文，返回可直接入库的字符串。 */
     String encrypt(String plain);
 

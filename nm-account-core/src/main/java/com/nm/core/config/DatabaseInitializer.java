@@ -87,6 +87,44 @@ public class DatabaseInitializer implements SmartInitializingSingleton {
 
         // 4) 历史明文 secret 迁移为密文
         encryptPlaintextSecrets();
+
+        // 5) 校验已有密文能否解开（密钥文件丢失/更换时给出明确告警）
+        verifySecretsDecryptable();
+    }
+
+    /**
+     * 检查库中已加密的 {@code *.secret} 能否用当前密钥解开。
+     *
+     * <p>典型触发场景：部署时误删/覆盖了 {@code data/secret.key}，进程重新生成新密钥。
+     * 此时旧密文无法恢复，必须由管理员重新填写；这里提前把问题喊出来，而不是等用户
+     * 发现人机验证静默失效。</p>
+     */
+    private void verifySecretsDecryptable() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        List<java.util.Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT setting_key, setting_value FROM nm_setting WHERE setting_key LIKE '%.secret'");
+        List<String> broken = new java.util.ArrayList<>();
+        for (java.util.Map<String, Object> row : rows) {
+            String value = (String) row.get("setting_value");
+            if (value == null || value.isBlank() || !secretCipher.isEncrypted(value)) {
+                continue;
+            }
+            if (SecretCipher.DECRYPT_FAILED.equals(secretCipher.decrypt(value))) {
+                broken.add(String.valueOf(row.get("setting_key")));
+            }
+        }
+        if (!broken.isEmpty()) {
+            log.error("");
+            log.error("==============================================================");
+            log.error("  [secret] 有 {} 条配置无法用当前密钥解密", broken.size());
+            log.error("    受影响键 : {}", String.join(", ", broken));
+            log.error("    原因     : 密钥文件（data/secret.key）或 APP_SECRET 与加密时不一致");
+            log.error("    影响     : 相关功能会读取到空值（如 Turnstile 校验将静默失效）");
+            log.error("    处理     : 到管理后台「安全设置」重新填写这些配置后保存");
+            log.error("    预防     : 备份 data/secret.key；部署同步时勿删除该目录");
+            log.error("==============================================================");
+            log.error("");
+        }
     }
 
     /**

@@ -92,7 +92,11 @@ public class TurnstilePlugin implements Plugin {
         String value = values.get(0);
         // secret 类配置以密文入库，读取时解密（历史明文会被原样返回，便于平滑迁移）
         if (key.endsWith(".secret") && value != null) {
-            return ctx.getSecretCipher().decrypt(value);
+            String decrypted = ctx.getSecretCipher().decrypt(value);
+            // 解密失败（密钥不匹配）按「未配置」处理：宁可降级为关闭验证，
+            // 也不要把哨兵值当密钥发去 siteverify 导致所有注册被拒。
+            return com.nm.plugin.api.SecretCipher.DECRYPT_FAILED.equals(decrypted)
+                    ? null : decrypted;
         }
         return value;
     }

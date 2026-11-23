@@ -41,7 +41,7 @@
       <div class="card">
         <a href="javascript:void(0)" class="active" onclick="show('users')">👤 用户管理</a>
         <a href="javascript:void(0)" onclick="show('plugins')">🧩 插件管理</a>
-        <a href="javascript:void(0)" onclick="show('settings')">🛡️ 验证码设置</a>
+        <a href="javascript:void(0)" onclick="show('settings')">🛡️ 安全设置</a>
       </div>
     </aside>
     <section class="main">
@@ -79,6 +79,28 @@
         <div style="display:flex; gap:12px; align-items:center;">
           <button class="btn" onclick="saveSettings()">保存配置</button>
           <div class="msg" id="ts-msg" style="flex:1; margin:0;"></div>
+        </div>
+
+        <hr style="border:0;border-top:1px solid var(--border);margin:26px 0 22px;">
+
+        <h3 style="margin-bottom:6px;">登录失败限流</h3>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:18px;">
+          同一 IP + 用户名连续失败达到阈值后锁定，锁定期内即使密码正确也会拒绝登录（返回 429）。
+          保存后约 10 秒内生效，无需重启。
+        </p>
+        <label>连续失败阈值（次，1–100）</label>
+        <input id="rl-max-failures" type="number" min="1" max="100" step="1" placeholder="5"
+               style="margin-bottom:16px;">
+        <label>锁定时长（分钟，1–1440）</label>
+        <input id="rl-lock-minutes" type="number" min="1" max="1440" step="1" placeholder="15"
+               style="margin-bottom:16px;">
+        <label>失败计数窗口（分钟，1–1440）</label>
+        <input id="rl-window-minutes" type="number" min="1" max="1440" step="1" placeholder="15"
+               style="margin-bottom:20px;">
+        <div style="display:flex; gap:12px; align-items:center;">
+          <button class="btn" onclick="saveSecurity()">保存限流配置</button>
+          <button class="btn ghost" type="button" onclick="loadSettings()">恢复显示当前值</button>
+          <div class="msg" id="rl-msg" style="flex:1; margin:0;"></div>
         </div>
       </div>
     </section>
@@ -194,23 +216,78 @@ async function loadPlugins() {
     <td><span class="badge user">运行中</span></td></tr>`).join('');
 }
 
+/* 解密失败哨兵值由后端返回（SecretCipher.DECRYPT_FAILED） */
+const DECRYPT_FAILED = '!decrypt-failed!';
+let secretUnreadable = false;
+
 async function loadSettings() {
   const res = await fetch('/api/admin/settings');
   if (!res.ok) return;
   const settings = await res.json();
   document.getElementById('ts-sitekey').value = settings['turnstile.sitekey'] || '';
-  document.getElementById('ts-secret').value = settings['turnstile.secret'] || '';
+  const rawSecret = settings['turnstile.secret'] || '';
+  secretUnreadable = rawSecret === DECRYPT_FAILED;
+  document.getElementById('ts-secret').value = secretUnreadable ? '' : rawSecret;
+  document.getElementById('ts-secret').placeholder = secretUnreadable
+    ? '原密钥无法解密，请重新填写' : '例如 0x4AAAAAAAB...';
+  if (secretUnreadable) {
+    showMsg('ts-msg',
+      '库中的 Secret key 无法用当前密钥解密（密钥文件可能被替换）。请重新填写后保存，否则人机验证将失效。',
+      false);
+  }
+  document.getElementById('rl-max-failures').value =
+    settings['security.login.max-failures'] || 5;
+  document.getElementById('rl-lock-minutes').value =
+    settings['security.login.lock-minutes'] || 15;
+  document.getElementById('rl-window-minutes').value =
+    settings['security.login.window-minutes'] || 15;
 }
 
 async function saveSettings() {
   const sitekey = document.getElementById('ts-sitekey').value.trim();
   const secret = document.getElementById('ts-secret').value.trim();
+  const payload = { 'turnstile.sitekey': sitekey };
+  // 解不开且未重新填写时，不要提交空值，避免把原密文覆盖成空
+  if (!(secretUnreadable && secret === '')) {
+    payload['turnstile.secret'] = secret;
+  } else {
+    showMsg('ts-msg', '原 Secret key 无法解密，请输入新的 Secret key 后再保存', false);
+    return;
+  }
   const res = await fetch('/api/admin/settings', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ 'turnstile.sitekey': sitekey, 'turnstile.secret': secret })
+    body: JSON.stringify(payload)
   });
   const data = await res.json();
   showMsg('ts-msg', data.message || data.error, res.ok);
+}
+
+/* 登录失败限流：阈值/锁定/窗口，保存后约 10 秒生效 */
+async function saveSecurity() {
+  const read = (id, fallback) => {
+    const raw = document.getElementById(id).value.trim();
+    return raw === '' ? fallback : Number(raw);
+  };
+  const payload = {
+    'security.login.max-failures': read('rl-max-failures', 5),
+    'security.login.lock-minutes': read('rl-lock-minutes', 15),
+    'security.login.window-minutes': read('rl-window-minutes', 15),
+  };
+  if (!(payload['security.login.max-failures'] >= 1 && payload['security.login.max-failures'] <= 100)) {
+    showMsg('rl-msg', '连续失败阈值需在 1–100 之间', false); return;
+  }
+  if (!(payload['security.login.lock-minutes'] >= 1 && payload['security.login.lock-minutes'] <= 1440)) {
+    showMsg('rl-msg', '锁定时长需在 1–1440 分钟之间', false); return;
+  }
+  if (!(payload['security.login.window-minutes'] >= 1 && payload['security.login.window-minutes'] <= 1440)) {
+    showMsg('rl-msg', '计数窗口需在 1–1440 分钟之间', false); return;
+  }
+  const res = await fetch('/api/admin/settings', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  showMsg('rl-msg', res.ok ? '已保存，约 10 秒内生效' : (data.message || data.error || '保存失败'), res.ok);
 }
 
 (async () => {

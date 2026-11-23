@@ -356,12 +356,21 @@ bindingService.findByIdentity(identity)
 | `APP_SECRET` | 空 | 配置加密主密钥；设置后不再使用密钥文件 |
 | `APP_DATA_DIR` | `./data` | 密钥文件目录（容器内 `/app` 为工作目录，即 `/app/data`） |
 | `COOKIE_SECURE` | `true` | 会话 Cookie 的 `Secure` 标记，本地 http 调试可设 `false` |
-| `HSTS_ENABLED` | `true` | HTTPS 请求是否下发 HSTS |
 
 - `data/secret.key` 是 Turnstile secret 等密文的解密密钥，**必须随备份保留**；
   丢失后需在管理后台重新保存一次相关 secret（旧密文无法恢复）。
-- 登录失败限流：同 IP + 用户名连续失败 5 次锁定 15 分钟（`429` + `Retry-After`）。
+- 登录失败限流：同 IP + 用户名维度，连续失败达到阈值即锁定（`429` + `Retry-After`）。
+  **阈值、锁定时长、计数窗口均可在管理后台「安全设置 → 登录失败限流」中修改**
+  （存于 `nm_setting` 的 `security.login.max-failures` / `lock-minutes` / `window-minutes`，
+  读取带 10 秒缓存，修改后约 10 秒生效，无需重启；越界值会被夹到合法区间）。
   单实例内存实现，多实例部署需换共享存储。
+- **HSTS 不在应用内下发**，由反向代理统一添加，例如 Nginx：
+
+  ```nginx
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+  ```
+
+  这样便于在灰度/回滚时从边缘统一关闭（应用内下发一旦被浏览器缓存，回滚成本很高）。
 - 依赖漏洞扫描（本地手工可跑）：
 
   ```bash
@@ -380,3 +389,36 @@ bindingService.findByIdentity(identity)
    `!**/gradle/wrapper/gradle-wrapper.jar` 显式放行（单写 `!gradle/...` 匹配不到嵌套路径）。
 3. **security**：下载 core jar 后跑 `scripts/osv_scan.py`，`--fail-on HIGH` 阻断构建，
    报告作为 artifact 保留 30 天。
+
+## 二十一、部署同步的致命细节：不要删 `data/`
+
+`data/secret.key` 是配置加密（`*.secret`，如 Turnstile Secret key）的解密密钥。
+它**不在版本库里**、只存在于服务器上，因此任何「把本地目录镜像到服务器」的操作一旦带了
+`--delete` 且没排除 `data/`，就会把密钥删掉；进程重启后会生成**新**密钥，
+旧密文全部解不开，且**无法恢复**（AES-GCM 没有后门）。
+
+真实事故（2026-11-23）：本地 `rsync -r --delete` 同步源码时未排除 `data/`，
+导致 Turnstile 的 Secret key 密文永久失效，只能到 Cloudflare 控制台取回明文重新填写。
+
+**安全同步命令（务必照抄）**
+
+```bash
+rsync -r --delete \
+  --exclude 'target/' --exclude '.git/' --exclude '.workbuddy/' \
+  --exclude '.maven/' --exclude 'plugins/*.jar' \
+  --exclude 'data/' \
+  ./ root@HOST:/home/admin/nm-account/
+```
+
+**应用侧的自我保护**（已实现，见 `DatabaseInitializer` / `SecretCipherImpl`）
+
+1. `SecretCipher.decrypt()` 解密失败返回哨兵值 `!decrypt-failed!`，**不返回空串** ——
+   空串在业务上表示「管理员主动清空」，会把原密文覆盖掉。
+2. 启动时校验所有密文能否解开，解开失败会打印 ERROR 横幅并列出受影响键。
+3. 管理后台读到哨兵值时显示红色提示，且**在未重新填写前拒绝提交**，
+   避免把无法解密误当成清空。
+4. 插件侧把哨兵值视为「未配置」：Turnstile 守卫自动降级为放行，
+   不会拿哨兵值去 `siteverify` 导致全员注册失败。
+
+**备份建议**：把 `data/secret.key` 纳入服务器定期备份，或改用 `APP_SECRET` 环境变量
+（`SECRET` 存在编排配置里，与代码目录分离，天然不会被同步删除）。

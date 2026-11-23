@@ -13,8 +13,8 @@
 |---|---|---|---|
 | C-1 | 生产环境仍使用默认口令 `admin/admin123` | **严重** | **未修复（用户要求暂缓）** |
 | C-2 | `data.sql` 每次启动幂等插入默认管理员 | **高** | ✅ 已修复 |
-| C-3 | 登录接口无失败次数限制 / 无锁定 | **中** | ✅ 已修复 |
-| C-4 | 会话 Cookie 未设置 `Secure`；无 HSTS | **中** | ✅ 已修复 |
+| C-3 | 登录接口无失败次数限制 / 无锁定 | **中** | ✅ 已修复（阈值后台可配） |
+| C-4 | 会话 Cookie 未设置 `Secure` | **中** | ✅ 已修复（HSTS 改由反向代理下发） |
 | C-5 | 缺少安全响应头（CSP / X-Frame-Options 等），可被点击劫持 | **低** | ✅ 已修复 |
 | C-6 | Turnstile secret 以明文存于 `nm_setting` | **低** | ✅ 已修复 |
 | D-1 | Tomcat Embed 10.1.31（最新 10.1.5x） | **高** | ✅ 已升至 10.1.62 |
@@ -278,18 +278,22 @@ ResponseCookie.from("nm_token", token)
 
 ### 6.3 C-3 登录限流（`LoginRateLimiter`）
 
-- 维度：客户端 IP + 用户名；连续失败 5 次锁定 15 分钟，返回 `429` + `Retry-After`。
+- 维度：客户端 IP + 用户名；达到阈值即锁定，返回 `429` + `Retry-After`。
+- **阈值 / 锁定时长 / 计数窗口可在管理后台修改**（`security.login.max-failures` /
+  `lock-minutes` / `window-minutes`，默认 5 / 15 / 15），配置读取带 10 秒缓存，
+  越界值自动夹到合法区间，无需重启。
 - 登录成功即清零；表大小上限 2 万条并在写入时清理过期条目。
 - 客户端 IP 解析顺序：`CF-Connecting-IP` → `X-Real-IP` → `X-Forwarded-For` **最后一段**（代理追加、
   客户端无法伪造）→ `remoteAddr`。
 - 单实例内存实现；多实例部署需换 Redis 等共享存储。
 
-### 6.4 C-4 会话 Cookie 与 HSTS
+### 6.4 C-4 会话 Cookie
 
 - `nm_token` 增加 `Secure`（`app.cookie-secure`，默认 true，本地 http 调试可置 false）；
   退出登录时用相同属性清除，保证能删干净。
-- HTTPS 请求下发 `Strict-Transport-Security: max-age=31536000; includeSubDomains`
-  （通过 `X-Forwarded-Proto` / `Forwarded` 判断原始协议）。
+- **HSTS 不由应用下发**，改由反向代理（Nginx / Cloudflare）统一添加。原因：应用内下发后
+  浏览器会长期缓存，灰度与回滚成本高；且多实例 / 内网 HTTP 直连场景下由边缘层控制更稳妥。
+  参考配置：`add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`
 
 ### 6.5 C-5 安全响应头（`SecurityHeadersFilter`）
 

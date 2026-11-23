@@ -138,8 +138,10 @@ public class SecretCipherImpl implements SecretCipher {
             byte[] plain = cipher.doFinal(raw, IV_LEN, raw.length - IV_LEN);
             return new String(plain, StandardCharsets.UTF_8);
         } catch (Exception e) {
-            log.error("[secret] 配置解密失败（密钥可能已更换），该值将被视为空: {}", e.getMessage());
-            return "";
+            log.error("[secret] 配置解密失败（密钥可能已更换或不匹配）：{}。"
+                    + "该值以哨兵值返回，不会覆盖库中原密文；请在管理后台重新保存该配置。",
+                    e.getMessage());
+            return DECRYPT_FAILED;
         }
     }
 
