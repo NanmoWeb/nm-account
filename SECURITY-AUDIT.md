@@ -1,6 +1,6 @@
 # 安全审计报告 — NM Account
 
-- 审计对象：`nm-account`（账号站：core + plugin-api/oauth/register/turnstile）与 `halo-plugin-oauth-register`（Halo 注册门禁插件）
+- 审计对象：`nm-account`（账号站：core + plugin-api/oauth/register/turnstile）与 `halo-plugin-oauth-register`（Halo 注册门禁插件，已拆分至独立仓库）
 - 审计日期：2026-11-23（**当日已修复，见第 6 节**）
 - 审计方式：依赖清单比对（OSV.dev / GitHub Security Advisory 数据库）+ 源码人工审查 + 线上实测
 - 结论：**未发现 Log4Shell 类可直接远程代码执行的漏洞**；存在 **1 个高危配置问题（默认口令仍在生产使用，按用户要求暂缓改密）** 与 **一批已过期依赖（已升级）**。

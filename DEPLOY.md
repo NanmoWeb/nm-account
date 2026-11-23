@@ -124,7 +124,11 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 
 连接成功时则输出：`[db] 数据库连接成功: PostgreSQL 16.x (host=..., port=..., db=..., user=...)`
 
-## 九、Halo 博客 OAuth 注册门禁插件（halo-plugin-oauth-register）
+## 九、Halo 博客 OAuth 注册门禁插件
+
+> 该插件已拆分到独立仓库：<https://github.com/NanmoWeb/halo-plugin-oauth-register>
+> 本地路径：`/home/jack/Code/halo-plugin-oauth-register`。以下远程构建步骤仍适用，
+> 只是源码目录换成了该独立仓库。
 
 ### 9.1 组件关系
 
@@ -154,7 +158,7 @@ ON CONFLICT (client_id) DO UPDATE
 
 ### 9.3 Halo 侧安装
 
-1. 把 `halo-plugin-oauth-register/build/libs/halo-plugin-oauth-register-1.0.0.jar`
+1. 把 `build/libs/halo-plugin-oauth-register-1.0.0.jar`（在独立仓库根目录构建）
    复制为 `<halo-data>/plugins/oauth-register-1.0.0.jar`（**文件名必须是 `插件名-版本.jar`**，否则 Halo 找不到）。
 2. Halo 插件记录不在库里时不会自动注册，需在 `extensions` 表补三条：
    `Plugin`、`Setting`、`ConfigMap`（`/registry/plugins/...`、`/registry/settings/...`、`/registry/configmaps/oauth-register-config`），

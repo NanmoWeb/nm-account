@@ -1,9 +1,0 @@
-apiVersion: plugin.halo.run/v1alpha1
-kind: ExtensionDefinition
-metadata:
-  name: oauth-register-webfilter
-spec:
-  className: run.halo.oauthregister.filter.OAuthRegisterFilter
-  extensionPointName: additional-webfilter
-  displayName: "OAuth 注册门禁过滤器"
-  description: "注册前强制跳转账号站完成 OAuth 身份验证，并在注册成功后记录账户对照表。"

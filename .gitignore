@@ -50,9 +50,7 @@ Thumbs.db
 # ---- 智能体工作区（会话记忆，不入库）----
 .workbuddy/
 
-# ---- Halo 插件 devtools 生成物与临时文件 ----
-halo-plugin-oauth-register/.res/
-halo-plugin-oauth-register/workplace/
+# ---- 临时文件 ----
 **/_tmp_*
 
 # ---- 运行时数据（含配置加密密钥，务必不入库）----
