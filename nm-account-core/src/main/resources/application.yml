@@ -33,3 +33,6 @@ app:
 plugins:
   oauth-server:
     token-ttl-hours: 2
+    # OIDC issuer / discovery 中的端点前缀。留空则按请求的
+    # X-Forwarded-Proto + X-Forwarded-Host 推导；反代未透传时请在此固定公网地址。
+    # issuer: https://user.nmkangaroo.top

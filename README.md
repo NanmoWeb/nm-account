@@ -7,8 +7,9 @@
 - 特征：业务能力以插件形式装配，核心只保留账户与会话；OAuth、注册、人机验证均为可拆卸插件
 
 ```
-账号站 https://user.nmkangaroo.top     ← 本仓库
-Halo 注册门禁插件                        → https://github.com/NanmoWeb/halo-plugin-oauth-register
+账号站（宿主 + 插件契约）  ← 本仓库
+插件实现                    → https://github.com/NanmoWeb/nm-account-plugins
+Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-oauth-register
 ```
 
 ---
@@ -44,6 +45,8 @@ Halo 注册门禁插件                        → https://github.com/NanmoWeb/h
 **OAuth 2.0 授权服务器**
 
 - 授权码模式全流程：`/oauth/authorize` → `/oauth/token` → `/oauth/userinfo`
+- **PKCE**（`S256`/`plain`）：公共客户端（SPA/移动端）强制使用，机密客户端可选
+- **OIDC**：`/.well-known/openid-configuration`、`/.well-known/jwks.json`、RS256 `id_token`
 - Google 风格双栏授权确认页，客户端名可从目标站点 RSS 动态读取
 - 支持多回调地址（逗号分隔白名单），回调严格精确匹配
 - 错误统一渲染为可读的 HTML 错误页，而非裸 JSON
@@ -94,7 +97,7 @@ Halo 注册门禁插件                        → https://github.com/NanmoWeb/h
 |---|---|---|
 | `nm-account-plugin-api` | 纯契约层：`Plugin` 生命周期、`PluginContext` 门面、`RegistrationHandler` / `RegistrationGuard` 扩展点、`SecretCipher` | 任何业务实现 |
 | `nm-account-core` | 账户与会话、管理员接口、插件装载与路由汇总、静态页面、建表与初始化 | OAuth 协议、注册业务、人机验证 |
-| `nm-account-plugin-oauth` | OAuth 2.0 授权码流程与授权确认页，自持 `oauth_*` 表 | 用户凭据存储（复用核心 `nm_user` 与会话） |
+| `nm-account-plugin-oauth` | OAuth 2.0 授权码流程、PKCE、OIDC（发现文档 / JWKS / id_token）与授权确认页，自持 `oauth_*` 表 | 用户凭据存储（复用核心 `nm_user` 与会话） |
 | `nm-account-plugin-register` | `RegistrationHandler` 实现：借书证号校验、查重、落库 | 人机验证（由守卫插件负责） |
 | `nm-account-plugin-turnstile` | `RegistrationGuard` 实现：调用 Cloudflare siteverify 校验 token | 账号创建 |
 
@@ -197,8 +200,9 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `access_token` | 账号站会话令牌 | 7 天过期，登出即删 |
 | `nm_setting` | 通用键值配置（Turnstile sitekey/secret 等） | `*.secret` 以 AES-GCM 密文存储 |
 | `oauth_client` | OAuth 客户端登记 | `client_secret` 存 BCrypt 散列；`redirect_uri` 支持逗号分隔多地址 |
-| `oauth_code` | 一次性授权码 | 10 分钟有效，换取令牌后立即删除 |
-| `oauth_access_token` | OAuth 访问令牌 | 有效期由 `plugins.oauth-server.token-ttl-hours` 决定（默认 2 小时） |
+| `oauth_code` | 一次性授权码 | 10 分钟有效；同时保存 PKCE challenge、scope、nonce |
+| `oauth_access_token` | OAuth 访问令牌 | 有效期由 `plugins.oauth-server.token-ttl-hours` 决定（默认 2 小时）；记录授予的 scope |
+| `oauth_signing_key` | OIDC 签名密钥 | RSA 2048，私钥 AES-GCM 加密入库，`kid` 用于 JWKS |
 
 ---
 
@@ -226,7 +230,9 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `GET` | `/oauth/authorize` | 授权端点；未登录 307 跳登录页，已登录渲染确认页 |
 | `POST` | `/oauth/authorize` | 确认页提交（`action=approve/deny`）；成功后 303 回跳带回 `code` |
 | `POST` | `/oauth/token` | `grant_type=authorization_code` 换取访问令牌 |
-| `GET` | `/oauth/userinfo` | `Authorization: Bearer <token>` 换取用户信息 |
+| `GET` | `/oauth/userinfo` | `Authorization: Bearer <token>` 换取用户信息（含 `sub`） |
+| `GET` | `/.well-known/openid-configuration` | OIDC 发现文档（端点、算法、scope） |
+| `GET` | `/.well-known/jwks.json` | RS256 公钥集，供客户端验签 `id_token` |
 
 ### 其他
 
@@ -270,8 +276,10 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 
 能力边界（接入前必读）：
 
-- 仅支持 **授权码模式**（`authorization_code`），**不支持** PKCE、refresh token、client credentials、OIDC（`id_token`）。
-- `scope` 固定为 `read`，`userinfo` 返回 `id / username / email / real_name`。
+- 仅支持 **授权码模式**（`authorization_code`）；**不支持** refresh token、client credentials、动态客户端注册。
+- **PKCE**（`S256`/`plain`）已支持；`client_type=public` 的客户端强制使用。
+- **OIDC** 支持发现文档、JWKS 与 RS256 `id_token`；`scope` 可取 `openid profile email read`。
+- `userinfo` 返回 `sub / id / username / email / real_name`。
 - 无单点登出（SLO）协议；账号站登出不影响已签发的访问令牌。
 - 客户端需在 `oauth_client` 表登记，`client_secret` 以 BCrypt 存储（**不可逆，需保存明文备查**）。
 
@@ -326,7 +334,7 @@ GitHub Actions（`.github/workflows/ci.yml`）：
 
 | Job | 内容 |
 |---|---|
-| `账号站构建 · Maven / JDK 17` | 编译打包核心与三个插件，产出 jar artifact |
+| `账号站构建 · Maven / JDK 17` | 编译打包宿主与契约模块，产出 core jar artifact |
 | `依赖漏洞扫描 · OSV` | 解析 fat jar 内 37 个依赖并比对 OSV 数据库，`HIGH` 及以上阻断 |
 
 Halo 插件的 Gradle 构建已随之迁移，CI 位于独立仓库。
@@ -344,14 +352,11 @@ python3 scripts/osv_scan.py --jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.
 ## 目录结构
 
 ```
-nm-account/
+nm-account/                      # 宿主仓库（账户站）
 ├── pom.xml                      # 父 POM：Spring Boot BOM + 版本覆盖
 ├── nm-account-plugin-api/       # 契约层（Plugin / PluginContext / 扩展点 / SecretCipher）
 ├── nm-account-core/             # 宿主：账户、会话、管理后台、插件装载、静态页面
-├── nm-account-plugin-oauth/     # OAuth 2.0 授权服务器
-├── nm-account-plugin-register/  # 注册实现（借书证规则）
-├── nm-account-plugin-turnstile/ # Turnstile 人机验证守卫
-├── docs/SSO.md                  # SSO 接入配置说明
+├── docs/SSO.md                  # SSO 接入配置说明（含 PKCE / OIDC）
 ├── scripts/osv_scan.py          # 依赖漏洞扫描
 ├── .github/workflows/ci.yml     # CI
 ├── SECURITY-AUDIT.md            # 安全审计报告
@@ -362,5 +367,6 @@ nm-account/
 
 **相关仓库**
 
+- 插件集合（OAuth / 注册 / Turnstile + SDK）：<https://github.com/NanmoWeb/nm-account-plugins>
 - Halo 注册门禁插件：<https://github.com/NanmoWeb/halo-plugin-oauth-register>
   （OAuth 强制验证、账户对照表、控制台「工具」管理页；独立构建、独立发版）

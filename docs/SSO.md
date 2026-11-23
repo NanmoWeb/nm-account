@@ -18,11 +18,13 @@
 5. [第三步：处理回调](#5-第三步处理回调)
 6. [第四步：换取访问令牌](#6-第四步换取访问令牌)
 7. [第五步：获取用户信息](#7-第五步获取用户信息)
-8. [端点契约汇总](#8-端点契约汇总)
-9. [错误码与排错](#9-错误码与排错)
-10. [多入口 / 多回调场景](#10-多入口--多回调场景)
-11. [安全清单](#11-安全清单)
-12. [附：最小实现骨架](#12-附最小实现骨架)
+8. [PKCE（公共客户端必读）](#8-pkce公共客户端必读)
+9. [OIDC：id_token 与发现文档](#9-oidcid_token-与发现文档)
+10. [端点契约汇总](#10-端点契约汇总)
+11. [错误码与排错](#11-错误码与排错)
+12. [多入口 / 多回调场景](#12-多入口--多回调场景)
+13. [安全清单](#13-安全清单)
+14. [附：最小实现骨架](#14-附最小实现骨架)
 
 ---
 
@@ -31,13 +33,15 @@
 | 项目 | 现状 | 说明 |
 |---|---|---|
 | 授权模式 | ✅ `authorization_code` | 唯一支持的模式 |
-| PKCE | ❌ 不支持 | 不要发送 `code_challenge`，会被忽略 |
+| PKCE | ✅ `S256` / `plain` | `client_type=public` 的客户端**强制**使用 |
 | `client_secret` 传递 | ✅ `client_secret_post` | 放在表单体里；**不支持** HTTP Basic |
-| `scope` | ⚠️ 固定 `read` | 请求其他 scope 不会报错，但令牌返回的仍是 `read` |
+| `scope` | ✅ `openid` / `profile` / `email` / `read` | 默认 `read`；含 `openid` 时令牌端点返回 `id_token` |
+| OIDC 发现 | ✅ `/.well-known/openid-configuration` | 含端点、支持算法与 scope |
+| JWKS | ✅ `/.well-known/jwks.json` | `id_token` 为 RS256，可用该公钥本地验签 |
 | refresh token | ❌ 不支持 | 令牌过期需重新走授权 |
-| OIDC / `id_token` | ❌ 不支持 | 没有 `/oauth/jwks`、`/.well-known/openid-configuration` |
 | 单点登出（SLO） | ❌ 不支持 | 账号站登出不影响已签发的访问令牌 |
-| 令牌校验方式 | 内省式 | 调 `/oauth/userinfo` 换取用户信息（无 JWT 签名可本地验签） |
+| 动态客户端注册 | ❌ 不支持 | 需在 `oauth_client` 表登记 |
+| `id_token` 验签 | ✅ RS256 | 也可直接调用 `/oauth/userinfo` 内省 |
 
 > 结论：它适合做「判断这个人是谁」的登录入口，不适合作为需要本地验签、离线校验的
 > OIDC 身份源。若你的框架强依赖 OIDC discovery，请在适配层屏蔽。
@@ -163,6 +167,10 @@ GET https://user.nmkangaroo.top/oauth/authorize
 | `redirect_uri` | ✅ | 必须与登记值之一完全一致（含端口、末尾斜杠） |
 | `response_type` | ✅ | 固定 `code` |
 | `state` | 建议 ✅ | 原样回传；建议 32 字节随机串并存进会话 |
+| `scope` | 可选 | `openid profile email read` 空格分隔，默认 `read` |
+| `nonce` | OIDC 建议 ✅ | 会原样写入 `id_token`，用于重放防护；非 OIDC 场景可忽略 |
+| `code_challenge` | 公共客户端 ✅ | PKCE 挑战值（`BASE64URL(SHA256(verifier))` 或 verifier 本身） |
+| `code_challenge_method` | 可选 | `S256`（推荐）或 `plain`；缺省按 `plain` 处理 |
 
 服务端行为：
 
@@ -172,6 +180,9 @@ GET https://user.nmkangaroo.top/oauth/authorize
 - 缺少必填参数 → `400` + 「授权请求不完整」。
 
 > 授权页的账号下拉框支持「登录其他账号」：会先 `POST /api/logout` 清会话，再回登录页。
+> 切换账号时会保留 `scope` / `nonce` / `code_challenge` 等全部参数。
+
+> PKCE 的完整流程（含生成 verifier/challenge 的代码）见[第 8 章](#8-pkce公共客户端必读)。
 
 ---
 
@@ -208,8 +219,9 @@ Content-Type: application/x-www-form-urlencoded
 grant_type=authorization_code
 &code=<上一步的 code>
 &client_id=my-app
-&client_secret=<你的明文密钥>
+&client_secret=<你的明文密钥>          # 公共客户端可省略
 &redirect_uri=https%3A%2F%2Fmy-app.example.com%2Fsso%2Fcallback
+&code_verifier=<PKCE verifier>         # 授权时带了 code_challenge 就必填
 ```
 
 **成功** `200`：
@@ -219,16 +231,20 @@ grant_type=authorization_code
   "access_token": "9f2c…（32 位十六进制）",
   "token_type": "Bearer",
   "expires_in": 7200,
-  "scope": "read"
+  "scope": "read",
+  "id_token": "eyJhbGci…（仅当 scope 含 openid 时返回）"
 }
 ```
 
 注意事项：
 
 - `redirect_uri` 必须与授权阶段**完全一致**，否则 `400 invalid_grant`（`error_description: redirect_uri 不匹配`）。
+- 授权时用了 PKCE，这里必须带 `code_verifier`（见第 8 章）。
 - 令牌有效期由 `plugins.oauth-server.token-ttl-hours` 决定（默认 2 小时）。
-- 令牌是**不透明随机串**（非 JWT），只能通过 `/oauth/userinfo` 使用，不可本地解析。
+- `access_token` 是**不透明随机串**（非 JWT），只能通过 `/oauth/userinfo` 使用；
+  `id_token` 才是 JWT，可用 JWKS 本地验签（见第 9 章）。
 - 服务端**不提供** refresh token：过期后重新走授权流程。
+- `code_verifier` 校验用**定长比较**（`MessageDigest.isEqual`），避免时序侧信道。
 
 ---
 
@@ -243,6 +259,7 @@ Authorization: Bearer <access_token>
 
 ```json
 {
+  "sub": "12",
   "id": 12,
   "username": "zhangsan",
   "email": null,
@@ -252,28 +269,205 @@ Authorization: Bearer <access_token>
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `id` | number | 账号站用户主键，**建议作为绑定键**（`username` 虽唯一但可改名） |
+| `sub` | string | OIDC 标准主体标识，等于账号站用户 ID 的字符串形式，**建议作为绑定键** |
+| `id` | number | 同上的数字形式，保留以兼容既有接入方 |
 | `username` | string | 登录名 |
 | `email` | string \| null | 注册时未强制填写，可能为 `null` |
 | `real_name` | string | 真实姓名 |
 
 绑定建议：
 
-- 以 `id` 作为唯一关联键，保存 `(account_id → local_user)` 映射。
+- 以 `sub`（或 `id`）作为唯一关联键，保存 `(account_id → local_user)` 映射。
 - 若业务要求「一个账号站账号只能注册一个本地账号」，请在**授权回调处**就查映射并拦截，
   而不是等到用户填完表单再拒绝 —— 否则用户会经历一次无效填表。
   Halo 插件即按此实现：回调阶段查不到冲突才发临时票据。
 
 ---
 
-## 8. 端点契约汇总
+## 8. PKCE（公共客户端必读）
+
+PKCE（RFC 7636）解决的是「授权码在回调途中被截获」的风险，尤其针对**无法安全保存
+`client_secret`** 的客户端（单页应用、移动端、CLI）。
+
+### 8.1 什么时候必须用
+
+| 客户端类型 | `client_type` | PKCE | `client_secret` |
+|---|---|---|---|
+| 服务端应用（有后端） | `confidential`（默认） | 可选，**建议开启** | 必须 |
+| 单页应用 / 移动端 / CLI | `public` | **强制** | 不校验（也不应保存） |
+
+登记公共客户端：
+
+```sql
+INSERT INTO oauth_client (client_id, client_secret, redirect_uri, client_name, client_type)
+VALUES ('spa-app', '', 'https://spa.example.com/cb', '单页应用', 'public');
+-- client_secret 置空字符串即可；public 客户端不会校验它
+```
+
+### 8.2 三步流程
+
+**① 生成 verifier 与 challenge**
+
+```js
+// verifier：43–128 个 URL 安全字符
+const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+// challenge = BASE64URL(SHA256(verifier))，即 S256（推荐）
+const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+const challenge = base64url(new Uint8Array(digest));
+```
+
+```python
+import base64, hashlib, secrets
+verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b'=').decode()
+challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+```
+
+**② 授权请求带上 challenge**
+
+```
+GET /oauth/authorize
+    ?client_id=spa-app
+    &redirect_uri=https%3A%2F%2Fspa.example.com%2Fcb
+    &response_type=code
+    &state=<random>
+    &code_challenge=<challenge>
+    &code_challenge_method=S256
+```
+
+`code_challenge_method` 支持 `S256` 与 `plain`；不传时按 `plain` 处理（RFC 默认）。
+**公共客户端不传 `code_challenge` 会直接 400「该应用必须使用 PKCE」**。
+
+**③ 换令牌时带上 verifier**
+
+```
+POST /oauth/token
+grant_type=authorization_code&code=<code>&client_id=spa-app
+&redirect_uri=https%3A%2F%2Fspa.example.com%2Fcb
+&code_verifier=<verifier>
+```
+
+校验规则（服务端）：
+
+- 授权码里存了 challenge → **必须**提供 `code_verifier`，否则 `400 invalid_grant`（`缺少 code_verifier`）；
+- `S256`：比较 `BASE64URL(SHA256(verifier))` 与 challenge；`plain`：直接比较；
+- 比较使用定长比较，避免时序侧信道；
+- 授权码一次性，校验失败也不会被消耗（仍可在有效期内重试正确 verifier）。
+
+### 8.3 常见错误
+
+| 现象 | 原因 |
+|---|---|
+| `400 该应用必须使用 PKCE` | 公共客户端没带 `code_challenge` |
+| `400 invalid_grant / 缺少 code_verifier` | 换令牌时漏传 `code_verifier` |
+| `400 invalid_grant / code_verifier 校验失败` | verifier 与生成 challenge 时用的不是同一个；或编码时带了 `=` 填充 |
+| `400 PKCE 参数不合法` | challenge 长度不在 43–128 |
+
+---
+
+## 9. OIDC：id_token 与发现文档
+
+在 OAuth 2.0 之上补齐 **OpenID Connect** 的最小可用集：发现文档、JWKS、`id_token`。
+
+### 9.1 发现文档
+
+```
+GET https://user.nmkangaroo.top/.well-known/openid-configuration
+```
+
+```json
+{
+  "issuer": "https://user.nmkangaroo.top",
+  "authorization_endpoint": "https://user.nmkangaroo.top/oauth/authorize",
+  "token_endpoint": "https://user.nmkangaroo.top/oauth/token",
+  "userinfo_endpoint": "https://user.nmkangaroo.top/oauth/userinfo",
+  "jwks_uri": "https://user.nmkangaroo.top/.well-known/jwks.json",
+  "response_types_supported": ["code"],
+  "grant_types_supported": ["authorization_code"],
+  "subject_types_supported": ["public"],
+  "id_token_signing_alg_values_supported": ["RS256"],
+  "scopes_supported": ["openid", "profile", "email", "read"],
+  "token_endpoint_auth_methods_supported": ["client_secret_post", "none"],
+  "code_challenge_methods_supported": ["S256", "plain"]
+}
+```
+
+`issuer` 取自请求的 `X-Forwarded-Proto` + `X-Forwarded-Host`；若反向代理没透传这两个头，
+可以在插件配置里固定：`plugins.oauth-server.issuer: https://user.nmkangaroo.top`。
+
+### 9.2 取 id_token
+
+授权时 `scope` 包含 `openid` 即可，令牌端点会在原有字段外多返回一个 `id_token`：
+
+```
+GET /oauth/authorize?...&scope=openid%20profile%20email&nonce=<random>
+```
+
+```json
+{
+  "access_token": "...",
+  "token_type": "Bearer",
+  "expires_in": 7200,
+  "scope": "openid profile email",
+  "id_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Ii4uLiJ9.eyJpc3MiOi..."
+}
+```
+
+`id_token` 的 claims：
+
+| claim | 说明 |
+|---|---|
+| `iss` | 签发方（与 discovery 的 `issuer` 一致） |
+| `sub` | 用户唯一标识（账号站用户 ID 的字符串形式） |
+| `aud` | 客户端 `client_id` |
+| `iat` / `exp` | 签发/过期时间（秒） |
+| `auth_time` | 认证时间（当前以签发时刻代替） |
+| `nonce` | 授权时传入则原样回填 |
+| `name` | 真实姓名（需 `profile`） |
+| `preferred_username` | 登录名（需 `profile`） |
+| `email` | 邮箱（需 `email`，可能缺失） |
+
+### 9.3 验签
+
+```
+GET https://user.nmkangaroo.top/.well-known/jwks.json
+```
+
+```json
+{"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"...","n":"...","e":"..."}]}
+```
+
+用 `kid` 找到对应公钥，按 `RS256` 验证 `header.payload` 的签名，再校验：
+
+1. `iss` 与 discovery 中的 `issuer` **完全一致**；
+2. `aud` 包含本应用的 `client_id`；
+3. `exp` 未过期（建议留 60s 时钟偏移）；
+4. `nonce` 与自己发起授权时保存的值一致；
+5. `sub` 作为账号绑定键。
+
+> 公钥缓存在 1 小时（响应头 `Cache-Control: public, max-age=3600`）。
+> 签名密钥首次使用时自动生成（RSA 2048）并以 `SecretCipher` 加密存入
+> `oauth_signing_key` 表，随数据库备份保留；轮换密钥需清空该表（旧 `id_token` 随即不可验签）。
+
+### 9.4 用 id_token 还是 userinfo
+
+| 场景 | 建议 |
+|---|---|
+| 只想快速拿到用户标识，不想引入 JWT 解析 | 调 `/oauth/userinfo` |
+| 已使用 OIDC 客户端库（自动验签） | 用 `id_token`，减少一次网络往返 |
+| 需要保证资料是最新的 | 调 `/oauth/userinfo`（`id_token` 有缓存语义） |
+
+---
+
+## 10. 端点契约汇总
 
 | 端点 | 方法 | 认证 | 成功 | 主要失败 |
 |---|---|---|---|---|
-| `/oauth/authorize` | GET | 浏览器会话 | `200` 确认页 / `307` 跳登录 | `400` invalid_request / `400` 无法识别这个应用 |
+| `/.well-known/openid-configuration` | GET | 公开 | `200` 发现文档 | — |
+| `/.well-known/jwks.json` | GET | 公开 | `200` 公钥集（缓存 1h） | — |
+| `/oauth/authorize` | GET | 浏览器会话 | `200` 确认页 / `307` 跳登录 | `400` invalid_request / `400` 无法识别应用 / `400` PKCE 参数不合法 |
 | `/oauth/authorize` | POST | 浏览器会话 | `303` 回跳带 `code` | `401` 登录状态已过期；`action≠approve` → `303` 带 `error=access_denied` |
-| `/oauth/token` | POST | `client_secret_post` | `200` 令牌 JSON | `400` unsupported_grant_type / `401` invalid_client / `400` invalid_grant |
-| `/oauth/userinfo` | GET | Bearer | `200` 用户 JSON | `401` invalid_token |
+| `/oauth/token` | POST | `client_secret_post` 或 PKCE | `200` 令牌 JSON（含 `id_token`） | `400` unsupported_grant_type / `401` invalid_client / `400` invalid_grant |
+| `/oauth/userinfo` | GET | Bearer | `200` 用户 JSON（含 `sub`） | `401` invalid_token |
 
 响应差异须知：
 
@@ -283,7 +477,7 @@ Authorization: Bearer <access_token>
 
 ---
 
-## 9. 错误码与排错
+## 11. 错误码与排错
 
 | 现象 | 根因 | 处理 |
 |---|---|---|
@@ -296,10 +490,15 @@ Authorization: Bearer <access_token>
 | `401 invalid_token` | 令牌过期/拼错/带了多余空格 | 重新授权；注意 `Bearer ` 后只有一个空格 |
 | 回调返回 404 或空白 | 回调地址只接受 GET，但浏览器重放了 POST | 服务端已用 `303`；若你自建客户端，务必用 303 而非 307 |
 | 授权页显示的是 `client_id` 而不是应用名 | 你的站点 RSS 不可达且 `client_name` 为空 | 填 `client_name`，或让 `origin/rss.xml` 可访问 |
+| `400 该应用必须使用 PKCE` | 公共客户端未带 `code_challenge` | 见第 8 章，生成 verifier/challenge |
+| `400 invalid_grant / 缺少 code_verifier` | 换令牌时漏传 | 同上 |
+| `400 invalid_grant / code_verifier 校验失败` | 两次用的 verifier 不同，或 base64 带了 `=` | 保持原始 verifier 字符串不变 |
+| `id_token` 验签失败 | 用的公钥与 `kid` 不匹配 | 用 JWKS 中对应 `kid` 的公钥；确认 `iss` 一致 |
+| discovery 里端点是 `http://` 或内网地址 | 反代未透传 `X-Forwarded-Proto/Host` | 配置 `plugins.oauth-server.issuer` 固定公网地址 |
 
 ---
 
-## 10. 多入口 / 多回调场景
+## 12. 多入口 / 多回调场景
 
 同一应用若通过多个域名/端口访问（例如同时有公网域名和运维端口），有两种做法：
 
@@ -324,10 +523,12 @@ WHERE client_id = 'my-app';
 
 ---
 
-## 11. 安全清单
+## 13. 安全清单
 
 - [ ] 全程 HTTPS；Cookie 使用 `Secure`（本服务默认已开）。
 - [ ] `state` 用密码学随机数（≥ 16 字节），与用户会话绑定，回调时一次性校验后作废。
+- [ ] 公共客户端（SPA/移动端）使用 PKCE + `S256`，不要在前端保存 `client_secret`。
+- [ ] 使用 OIDC 时校验 `id_token` 的 `iss` / `aud` / `exp` / `nonce`，不要只解析不验签。
 - [ ] `client_secret` 只存在服务端配置/环境变量，**绝不**下发到浏览器或写进前端 bundle。
 - [ ] 回调地址在白名单里精确登记，不使用通配符或路径前缀匹配。
 - [ ] 记录登录审计（时间、`id`、IP、UA），异常时便于追溯。
@@ -337,7 +538,7 @@ WHERE client_id = 'my-app';
 
 ---
 
-## 12. 附：最小实现骨架
+## 14. 附：最小实现骨架
 
 以 Node.js（Express）为例，演示完整链路；其他语言按同样的四步实现即可。
 

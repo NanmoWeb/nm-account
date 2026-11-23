@@ -18,27 +18,7 @@
             <groupId>com.nm</groupId>
             <artifactId>nm-plugin-api</artifactId>
             <version>${project.version}</version>
-        </dependency>
-        <!-- 插件与核心分开打包：仅编译期可见（IDE 开发可用），repackage 时不会进入 fat jar。
-             运行期由 PluginManager 从 plugins/ 目录装载独立插件 jar -->
-        <dependency>
-            <groupId>com.nm</groupId>
-            <artifactId>nm-plugin-oauth</artifactId>
-            <version>${project.version}</version>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.nm</groupId>
-            <artifactId>nm-plugin-register</artifactId>
-            <version>${project.version}</version>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.nm</groupId>
-            <artifactId>nm-plugin-turnstile</artifactId>
-            <version>${project.version}</version>
-            <scope>provided</scope>
-        </dependency>
+        </dependency>        <!-- 插件实现不在本仓库：宿主只依赖契约，运行期由 PluginManager 从 plugins/ 目录装载 -->
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -67,21 +47,6 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <version>${spring-boot.version}</version>
                 <configuration>
-                    <!-- 核心 fat jar 不打包插件实现，运行期由 plugins/ 目录装载 -->
-                    <excludes>
-                        <exclude>
-                            <groupId>com.nm</groupId>
-                            <artifactId>nm-plugin-oauth</artifactId>
-                        </exclude>
-                        <exclude>
-                            <groupId>com.nm</groupId>
-                            <artifactId>nm-plugin-register</artifactId>
-                        </exclude>
-                        <exclude>
-                            <groupId>com.nm</groupId>
-                            <artifactId>nm-plugin-turnstile</artifactId>
-                        </exclude>
-                    </excludes>
                 </configuration>
                 <executions>
                     <execution>

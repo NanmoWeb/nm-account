@@ -59,3 +59,24 @@ CREATE TABLE IF NOT EXISTS oauth_access_token (
     client_id  VARCHAR(64) NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL
 );
+
+-- ===== PKCE / OIDC 扩展（幂等补列，兼容既有部署）=====
+-- client_type：confidential（有 secret，默认）| public（无 secret，必须走 PKCE）
+ALTER TABLE oauth_client ADD COLUMN IF NOT EXISTS client_type VARCHAR(16) NOT NULL DEFAULT 'confidential';
+
+-- 授权码：记录 PKCE 挑战、授权范围与 nonce，换取令牌时校验
+ALTER TABLE oauth_code ADD COLUMN IF NOT EXISTS code_challenge        VARCHAR(128);
+ALTER TABLE oauth_code ADD COLUMN IF NOT EXISTS code_challenge_method VARCHAR(16);
+ALTER TABLE oauth_code ADD COLUMN IF NOT EXISTS scope                 VARCHAR(128);
+ALTER TABLE oauth_code ADD COLUMN IF NOT EXISTS nonce                 VARCHAR(128);
+
+-- 访问令牌：记录授予的 scope（含 openid 时令牌端点返回 id_token）
+ALTER TABLE oauth_access_token ADD COLUMN IF NOT EXISTS scope VARCHAR(128);
+
+-- OIDC 签名密钥（RS256）。私钥以 SecretCipher 加密后入库，随数据库备份保留
+CREATE TABLE IF NOT EXISTS oauth_signing_key (
+    kid         VARCHAR(64) PRIMARY KEY,
+    private_key TEXT        NOT NULL,
+    public_key  TEXT        NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -422,3 +422,41 @@ rsync -r --delete \
 
 **备份建议**：把 `data/secret.key` 纳入服务器定期备份，或改用 `APP_SECRET` 环境变量
 （`SECRET` 存在编排配置里，与代码目录分离，天然不会被同步删除）。
+
+## 二十二、插件拆分后的构建与部署
+
+插件实现已迁到独立仓库 `NanmoWeb/nm-account-plugins`（SDK + OAuth + 注册 + Turnstile），
+本仓库只保留宿主与契约（`nm-account-plugin-api`）。
+
+**构建顺序**
+
+```bash
+# 1) 宿主（含契约）
+cd nm-account && mvn -DskipTests package
+
+# 2) 插件（独立仓库，自带同源 sdk 副本，可单独构建）
+cd nm-account-plugins && mvn -DskipTests package
+#   oauth/target/nm-plugin-oauth-1.1.0.jar
+#   register/target/nm-plugin-register-1.2.0.jar
+#   turnstile/target/nm-plugin-turnstile-1.0.0.jar
+```
+
+**部署**：把三个 jar 放进宿主 `plugins/`（先删旧的 `nm-plugin-*.jar`，避免新旧同存时
+`ServiceLoader` 加载到旧版本），然后重启宿主。插件版本可在管理后台「插件管理」或
+`GET /api/plugins` 核对。
+
+**契约（sdk）同步**：`nm-account-plugins/sdk/` 是 `nm-account-plugin-api` 的同源副本，
+两边改动需执行 `./scripts/sync-sdk.sh ../nm-account` 保持一致；签名不一致会导致运行时
+`AbstractMethodError`。
+
+## 二十三、两个 OAuth 实现坑位（PKCE/OIDC 期间踩到）
+
+1. **不要用 `request.body(String.class)` 读表单**。
+   在 Spring MVC 函数式端点里，`application/x-www-form-urlencoded` 的请求体经
+   `body(String.class)` 读出来可能被截断（实测 181 字节的 body 少了尾部 8 个字符，
+   导致 `code_verifier` 校验永远失败）。正确做法是 `request.param("xxx")`，
+   Spring 会把查询串与表单体合并进参数表。
+2. **密钥入库时注意 Base64 变体**。
+   JWK 输出必须用 **base64url**（`-`/`_`、无 padding），而 PKCS#8/X.509 落库用
+   **标准 Base64** 更省事；两者混用会抛 `Illegal base64 character 5f`。
+   读取时兼容两种编码即可平滑升级。

@@ -11,11 +11,9 @@
     <name>NM Account :: Parent</name>
     <description>模块化可扩展的账户管理系统（插件机制 + PostgreSQL）</description>
 
+    <!-- 插件实现已拆分到 NanmoWeb/nm-account-plugins；本仓库只保留契约与宿主 -->
     <modules>
         <module>nm-account-plugin-api</module>
-        <module>nm-account-plugin-oauth</module>
-        <module>nm-account-plugin-register</module>
-        <module>nm-account-plugin-turnstile</module>
         <module>nm-account-core</module>
     </modules>
 
