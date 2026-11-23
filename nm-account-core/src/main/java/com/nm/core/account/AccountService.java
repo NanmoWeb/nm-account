@@ -1,0 +1,148 @@
+package com.nm.core.account;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
+
+/**
+ * 核心账户业务：登录、令牌签发与校验、账户查询、角色判定。
+ * 仅操作 nm_user / access_token 表。
+ */
+@Service
+public class AccountService {
+
+    private final JdbcTemplate jdbc;
+    private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+
+    public AccountService(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public record LoginResult(boolean success, String token, String username, String message) {
+    }
+
+    public LoginResult login(String username, String password) {
+        List<String> hashes = jdbc.queryForList(
+                "SELECT password_hash FROM nm_user WHERE username = ?", String.class, username);
+        if (hashes.isEmpty() || !encoder.matches(password, hashes.get(0))) {
+            return new LoginResult(false, null, username, "用户名或密码错误");
+        }
+        String token = UUID.randomUUID().toString().replace("-", "");
+        jdbc.update("INSERT INTO access_token(token, username, expires_at) VALUES (?,?, now() + interval '7 days')",
+                token, username);
+        return new LoginResult(true, token, username, "登录成功");
+    }
+
+    public void logout(String token) {
+        if (token != null) {
+            jdbc.update("DELETE FROM access_token WHERE token = ?", token);
+        }
+    }
+
+    /** 校验令牌，返回对应用户名；无效返回 null。 */
+    public String resolveToken(String token) {
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        List<String> users = jdbc.queryForList(
+                "SELECT username FROM access_token WHERE token = ? AND expires_at > now()",
+                String.class, token);
+        return users.isEmpty() ? null : users.get(0);
+    }
+
+    /** 查询用户角色，不存在返回 null。 */
+    public String roleOf(String username) {
+        List<String> roles = jdbc.queryForList(
+                "SELECT role FROM nm_user WHERE username = ?", String.class, username);
+        return roles.isEmpty() ? null : roles.get(0);
+    }
+
+    public List<Map<String, Object>> listAccounts() {
+        return jdbc.queryForList(
+                "SELECT id, username, email, real_name, card_type, card_number, role, created_at "
+                        + "FROM nm_user ORDER BY id");
+    }
+
+    public Map<String, Object> profile(String username) {
+        return jdbc.queryForMap(
+                "SELECT id, username, email, real_name, role, created_at FROM nm_user WHERE username = ?",
+                username);
+    }
+
+    public boolean usernameExists(String username) {
+        return !jdbc.queryForList(
+                "SELECT 1 FROM nm_user WHERE username = ?", username).isEmpty();
+    }
+
+    /** 管理员手动创建账号（不要求邮箱/证件号），密码 BCrypt 哈希存储，返回新用户 ID。 */
+    public long createUser(String username, String password, String realName, String role) {
+        org.springframework.jdbc.support.GeneratedKeyHolder keyHolder =
+                new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO nm_user(username, password_hash, real_name, role) VALUES (?,?,?,?)",
+                    new String[] {"id"});
+            ps.setString(1, username);
+            ps.setString(2, encoder.encode(password));
+            ps.setString(3, realName);
+            ps.setString(4, role);
+            return ps;
+        }, keyHolder);
+        Number id = keyHolder.getKey();
+        return id == null ? -1 : id.longValue();
+    }
+
+    public void deleteUser(long id) {
+        jdbc.update("DELETE FROM nm_user WHERE id = ?", id);
+    }
+
+    public record ChangePasswordResult(boolean success, String message) {
+    }
+
+    /** 用户自助修改密码：校验当前密码后更新哈希。 */
+    public ChangePasswordResult changePassword(String username, String oldPassword, String newPassword) {
+        if (newPassword == null || newPassword.length() < 6 || newPassword.length() > 64) {
+            return new ChangePasswordResult(false, "新密码长度须为 6-64 位");
+        }
+        if (newPassword.equals(oldPassword)) {
+            return new ChangePasswordResult(false, "新密码不能与当前密码相同");
+        }
+        List<String> hashes = jdbc.queryForList(
+                "SELECT password_hash FROM nm_user WHERE username = ?", String.class, username);
+        if (hashes.isEmpty()) {
+            return new ChangePasswordResult(false, "用户不存在");
+        }
+        if (!encoder.matches(oldPassword == null ? "" : oldPassword, hashes.get(0))) {
+            return new ChangePasswordResult(false, "当前密码不正确");
+        }
+        jdbc.update("UPDATE nm_user SET password_hash = ? WHERE username = ?",
+                encoder.encode(newPassword), username);
+        return new ChangePasswordResult(true, "密码修改成功");
+    }
+
+    /* ---------- 通用键值配置（供插件与后台共享，如 Turnstile sitekey/secret） ---------- */
+
+    public Map<String, String> getSettings() {
+        return jdbc.query("SELECT setting_key, setting_value FROM nm_setting ORDER BY setting_key",
+                rs -> {
+                    Map<String, String> map = new LinkedHashMap<>();
+                    while (rs.next()) {
+                        map.put(rs.getString("setting_key"), rs.getString("setting_value"));
+                    }
+                    return map;
+                });
+    }
+
+    /** 批量写入配置（upsert）。 */
+    public void saveSettings(Map<String, String> settings) {
+        settings.forEach((k, v) -> jdbc.update(
+                "INSERT INTO nm_setting(setting_key, setting_value) VALUES (?,?) "
+                        + "ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value",
+                k, v == null ? "" : v));
+    }
+}

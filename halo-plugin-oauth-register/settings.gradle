@@ -1,0 +1,3 @@
+rootProject.name = 'halo-plugin-oauth-register'
+
+include('ui')

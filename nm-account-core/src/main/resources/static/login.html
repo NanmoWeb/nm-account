@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>登录 · NM Account</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: #fff; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  .login-card { width: 400px; max-width: 92vw; padding: 44px 40px; border: 1px solid var(--border);
+                border-radius: 8px; text-align: center; }
+  .login-card .logo { font-size: 24px; font-weight: 600; color: var(--primary); margin-bottom: 6px; }
+  .login-card .sub { color: var(--muted); font-size: 15px; margin-bottom: 26px; }
+  .login-card input { text-align: left; margin-bottom: 4px; }
+  .login-card .btn { width: 100%; margin-top: 20px; }
+  .login-card .alt { margin-top: 22px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="login-card">
+  <div class="logo">NM Account</div>
+  <div class="sub">登录您的账号</div>
+  <form onsubmit="return doLogin(event)">
+    <input id="username" placeholder="用户名" value="" autocomplete="username" required>
+    <input id="password" type="password" placeholder="密码" autocomplete="current-password" required>
+    <button class="btn" type="submit">登 录</button>
+  </form>
+  <div class="msg" id="msg" style="text-align:left"></div>
+  <div class="alt">还没有账号？<a href="/register.html">立即注册</a></div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+async function doLogin(e) {
+  e.preventDefault();
+  const res = await fetch('/api/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: username.value, password: password.value })
+  });
+  const data = await res.json();
+  if (!res.ok) { showMsg('msg', data.error || '登录失败', false); return false; }
+  // 支持登录后回跳（如 OAuth 授权流程跳转过来）
+  const redirect = qs('redirect');
+  location.href = redirect || '/';
+  return false;
+}
+</script>
+</body>
+</html>

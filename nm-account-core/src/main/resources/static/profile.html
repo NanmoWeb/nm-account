@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>个人中心 · NM Account</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="navbar">
+  <a class="logo" href="/">NM Account</a>
+  <nav id="nav-right"></nav>
+</header>
+
+<main class="container">
+  <div class="row">
+    <div class="card" style="max-width:340px; text-align:center;">
+      <div id="avatar" style="width:72px;height:72px;border-radius:50%;background:#7b1fa2;color:#fff;
+           font-size:32px;line-height:72px;margin:0 auto 14px;"></div>
+      <h2 id="p-username" style="font-size:20px;font-weight:500;"></h2>
+      <span class="badge user" id="p-role" style="margin-top:6px;display:inline-block;"></span>
+    </div>
+    <div style="flex:2.2;">
+      <div class="card">
+        <h3 style="margin-bottom:16px;">账号信息</h3>
+        <table>
+          <tr><th style="width:120px;">用户 ID</th><td id="p-id"></td></tr>
+          <tr><th>用户名</th><td id="p-username2"></td></tr>
+          <tr><th>真实姓名</th><td id="p-realname"></td></tr>
+          <tr><th>角色</th><td id="p-role2"></td></tr>
+          <tr><th>注册时间</th><td id="p-created"></td></tr>
+        </table>
+      </div>
+      <div class="card" style="margin-top:18px;">
+        <h3 style="margin-bottom:10px;">修改密码</h3>
+        <label>当前密码</label>
+        <input id="pw-old" type="password" placeholder="输入当前密码" autocomplete="current-password">
+        <label>新密码</label>
+        <input id="pw-new" type="password" placeholder="6-64 位" autocomplete="new-password">
+        <label>确认新密码</label>
+        <input id="pw-new2" type="password" placeholder="再次输入新密码" autocomplete="new-password">
+        <div style="display:flex; gap:12px; align-items:center; margin-top:16px;">
+          <button class="btn" onclick="changePassword()">保存新密码</button>
+          <div class="msg" id="pw-msg" style="flex:1; margin:0;"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:18px;">
+        <h3 style="margin-bottom:10px;">安全设置</h3>
+        <p style="color:var(--muted);font-size:13px;">
+          更多安全能力（两步验证、登录设备管理等）规划中（可由插件扩展实现）。
+        </p>
+        <button class="btn ghost" style="margin-top:14px;" onclick="logout()">退出登录</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="/app.js"></script>
+<script>
+(async () => {
+  const me = await fetchMe();
+  if (!me) { location.href = '/login.html'; return; }
+  initNavbar();
+  document.getElementById('avatar').textContent = me.username.substring(0,1).toUpperCase();
+  document.getElementById('p-username').textContent = me.username;
+  document.getElementById('p-username2').textContent = me.username;
+  document.getElementById('p-realname').textContent = me.real_name || '-';
+  document.getElementById('p-id').textContent = '#' + me.id;
+  document.getElementById('p-created').textContent = (me.created_at || '').replace('T',' ').substring(0,19);
+  const roleText = me.role === 'admin' ? '管理员' : '普通用户';
+  document.getElementById('p-role').textContent = roleText;
+  document.getElementById('p-role2').textContent = roleText;
+})();
+
+async function changePassword() {
+  const oldPwd = document.getElementById('pw-old').value;
+  const newPwd = document.getElementById('pw-new').value;
+  const newPwd2 = document.getElementById('pw-new2').value;
+
+  if (!oldPwd) { showMsg('pw-msg', '请输入当前密码', false); return; }
+  if (newPwd.length < 6 || newPwd.length > 64) {
+    showMsg('pw-msg', '新密码长度须为 6-64 位', false); return;
+  }
+  if (newPwd !== newPwd2) { showMsg('pw-msg', '两次输入的新密码不一致', false); return; }
+
+  const res = await fetch('/api/me/password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ oldPassword: oldPwd, newPassword: newPwd })
+  });
+  const data = await res.json();
+  showMsg('pw-msg', data.message || data.error, res.ok && data.success !== false);
+  if (res.ok && data.success) {
+    ['pw-old', 'pw-new', 'pw-new2'].forEach(id => document.getElementById(id).value = '');
+  }
+}
+</script>
+</body>
+</html>

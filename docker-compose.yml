@@ -1,0 +1,31 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: nm_account
+      POSTGRES_USER: nm
+      POSTGRES_PASSWORD: nm_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nm -d nm_account"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db            # 关键：容器内用服务名，而不是 127.0.0.1/localhost
+      DB_PORT: "5432"
+      DB_NAME: nm_account
+      DB_USER: nm
+      DB_PASSWORD: nm_password
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

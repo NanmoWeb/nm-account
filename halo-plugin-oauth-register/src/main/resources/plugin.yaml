@@ -1,0 +1,17 @@
+apiVersion: plugin.halo.run/v1alpha1
+kind: Plugin
+metadata:
+  name: oauth-register
+spec:
+  enabled: true
+  version: "1.0.3"
+  requires: ">=2.22.0"
+  author:
+    name: NM Account
+  displayName: "OAuth 注册门禁"
+  description: "注册前强制跳转至 NM Account 统一账号站完成 OAuth 身份验证，验证通过后才允许注册，并在后台维护 Halo 账户与 OAuth 账户的对照表。"
+  settingName: oauth-register-settings
+  configMapName: oauth-register-config
+  license:
+    - name: "MIT"
+      url: "https://opensource.org/licenses/MIT"

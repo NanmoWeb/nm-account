@@ -1,0 +1,36 @@
+plugins {
+    id 'base'
+    id "com.github.node-gradle.node" version "7.1.0"
+}
+
+group = 'com.nm.halo.ui'
+
+node {
+    version = '22.14.0'
+    download = true
+}
+
+tasks.register('npmInstallDeps', com.github.gradle.node.npm.task.NpmTask) {
+    group = 'build'
+    description = 'Installs plugin UI dependencies with npm.'
+    args = ['install', '--no-audit', '--no-fund']
+    inputs.files('package.json')
+    outputs.dir('node_modules')
+}
+
+tasks.register('buildFrontend', com.github.gradle.node.npm.task.NpmTask) {
+    group = 'build'
+    description = 'Builds the plugin UI with npm.'
+    args = ['run', 'build']
+    dependsOn tasks.named('npmInstallDeps')
+    inputs.dir(layout.projectDirectory.dir('src'))
+    inputs.files(fileTree(
+        dir: layout.projectDirectory,
+        includes: ['*.ts', '*.js', '*.json', '*.yaml', '*.d.ts', '*.vue']
+    ))
+    outputs.dir(layout.buildDirectory.dir('dist'))
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('buildFrontend')
+}

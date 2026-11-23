@@ -1,0 +1,313 @@
+# NM Account 部署注意事项
+
+> 编译产物：核心 `nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar`（Spring Boot 可执行 fat jar，约 22MB）
+> 与插件 `plugins/` 目录下的独立插件 jar（oauth / register / turnstile）。
+
+## 一、前置依赖
+
+| 依赖 | 版本要求 | 说明 |
+|------|---------|------|
+| JRE | **17+** | 项目以 Java 17 编译；本机编译用的是 JDK 25，运行可用 JRE 17/21/25 |
+| PostgreSQL | 12+ | 需提前创建数据库，建议独立账号 |
+| Maven | 3.9+（仅编译时需要） | 本机已内置于 `.maven/`，无需系统安装 |
+
+## 二、编译
+
+```bash
+cd /home/jack/Code/nm-account
+MAVEN_OPTS="-Xmx512m -Xss512k" .maven/bin/mvn -q \
+  -Dmaven.repo.local=/home/jack/.m2/repository clean package -DskipTests
+```
+
+> ⚠️ 本机环境特殊注意：根分区空间紧张、JVM 需调小 `-Xmx512m -Xss512k`；
+> 当前 root 用户 `HOME=/home/jack`，Maven 默认找 `/root/.m2`，故显式指定
+> `-Dmaven.repo.local=/home/jack/.m2/repository`。换到正常 CI/服务器环境可去掉这些参数。
+
+## 三、数据库准备
+
+1. 创建数据库与账号：
+```sql
+CREATE DATABASE nm_account;
+CREATE USER nm WITH PASSWORD '你的密码';
+GRANT ALL PRIVILEGES ON DATABASE nm_account TO nm;
+```
+2. 建表与种子数据**自动完成**：应用启动时由 `DatabaseInitializer` 执行 `schema.sql`
+   （`CREATE TABLE IF NOT EXISTS`，幂等）与 `data.sql`（`ON CONFLICT DO NOTHING`，幂等），无需手动导入。
+   连接失败时会在日志中输出**带排查指引的友好错误信息**（见下方"连接失败日志示例"）。
+3. 涉及的表：`nm_user`（用户+角色）、`access_token`（核心会话）、
+   `oauth_client` / `oauth_code` / `oauth_access_token`（OAuth 插件）。
+
+## 四、启动
+
+```bash
+DB_HOST=localhost DB_PORT=5432 DB_NAME=nm_account \
+DB_USER=nm DB_PASSWORD='你的密码' \
+java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
+# 注意：插件不再打进 fat jar，需保证工作目录下 plugins/ 内有各插件 jar
+# （构建后执行：mkdir -p plugins && cp nm-account-plugin-*/target/nm-plugin-*.jar plugins/）
+# 可用环境变量 PLUGIN_DIR 或 -Dplugin.dir 自定义插件目录
+```
+
+全部配置项（均可用环境变量覆盖）：
+
+| 配置 | 默认值 | 说明 |
+|------|--------|------|
+| `DB_HOST` | localhost | 数据库主机 |
+| `DB_PORT` | 5432 | 数据库端口 |
+| `DB_NAME` | nm_account | 数据库名 |
+| `DB_USER` | postgres | 数据库账号 |
+| `DB_PASSWORD` | postgres | 数据库密码 |
+| `server.port` | 8080 | 应用端口（可用 `--server.port=` 覆盖） |
+
+## 五、访问与验证
+
+- 首页：`http://<host>:8080/`
+- 演示账号：**admin / admin123**（管理员角色）
+- 建议验证路径：
+  1. 登录 `/login.html` → 首页变为「进入个人中心」
+  2. 个人中心 `/profile.html` 显示账号信息
+  3. 管理后台 `/admin.html` 能看用户列表、删除用户（admin 账号受保护）
+  4. 注册 `/register.html` → 返回"注册逻辑留空"提示（预期行为）
+
+## 六、安全与运维注意事项
+
+1. **修改默认密码**：`data.sql` 中 admin 密码为 BCrypt 哈希（明文 admin123），上线前务必改掉。
+   可用 `AdminController` 之外的方式或后续插件功能重置；演示种子数据 `ON CONFLICT DO NOTHING`
+   只在首次启动插入，改密码后不会覆盖。
+2. **数据库初始化**：`spring.sql.init.mode=never`（关闭自动执行），改由 `DatabaseInitializer`
+   组件手动执行 `schema.sql` + `data.sql`（幂等脚本，每次启动重跑安全），并在连接失败时输出友好日志。
+   若未来脚本包含非幂等 DDL，请迁移到 Flyway/Liquibase。
+3. **会话令牌**：`access_token` 有效期 7 天，存在库中；HttpOnly Cookie（`nm_token`）
+   默认 `SameSite=Lax`。生产建议加 HTTPS、缩短有效期、考虑撤销列表。
+4. **OAuth 客户端密钥**：`data.sql` 中 `demo-app` 的 `client_secret` 为 BCrypt 哈希，
+   明文是 `demo-secret`（仅演示用），生产务必替换并配置真实 `redirect_uri`。
+5. **无独立用户注册**：注册模块业务逻辑留空（占位 `RegistrationHandler`），
+   目前只能靠种子数据/管理端管理用户；实现注册逻辑时替换该扩展点即可，核心零改动。
+6. **数据库连接**：驱动为 `org.postgresql:postgresql`（runtime），fat jar 已内置。
+7. **反向代理**：如需域名/HTTPS，在 Nginx/Caddy 后加 `X-Forwarded-*` 头，
+   Spring Boot 需按需配置 `server.forward-headers-strategy`。
+
+## 七、插件装卸
+
+- **核心与插件分开打包**：fat jar 只含宿主与插件 API；插件（oauth / register / turnstile）
+  编译为独立 jar，放在 `plugins/` 目录（默认，可用 `PLUGIN_DIR` 环境变量或
+  `-Dplugin.dir` 覆盖），启动时经 URLClassLoader + SPI 装载。
+- 部署/升级插件：替换 `plugins/` 中对应 jar 后重启应用即可，核心无需重新打包。
+- 新增插件：实现 `com.nm.plugin.api.Plugin`，在 jar 内声明
+  `META-INF/services/com.nm.plugin.api.Plugin`，把 jar 放入 `plugins/` 即可。
+- 移除插件：从 `plugins/` 目录删掉对应 jar 重启即可，宿主零改动。
+- 插件目录为空时回退扫描 classpath（开发模式）；启动日志打印
+  `[plugin] 加载插件: <id> v<版本> (<名称>) [dir:plugins|classpath]`。
+
+## 八、数据库连接失败日志示例
+
+当 PostgreSQL 不可达时，启动日志会输出如下结构清晰的错误（替代原本十几层嵌套的异常堆栈）：
+
+```
+[db] 数据库连接失败 (Database connection failed)
+--------------------------------------------------------------
+  连接目标 : jdbc:postgresql://localhost:5432/nm_account
+  主机     : localhost
+  端口     : 5432
+  数据库   : nm_account
+  用户名   : postgres
+  异常信息 : Connection to localhost:5432 refused. ...
+  根因     : 连接被拒绝 (connect failed)
+--------------------------------------------------------------
+  请按以下顺序排查：
+   1. PostgreSQL 服务是否已启动？（是否监听 localhost:5432）
+   2. DB_HOST 是否正确？容器内请勿用 127.0.0.1 / localhost，应填数据库服务名或宿主机 IP
+   3. DB_PORT / DB_NAME / DB_USER / DB_PASSWORD 是否与实际配置一致？
+   4. 数据库是否允许该来源的 TCP 连接（listen_addresses / pg_hba.conf）？
+==============================================================
+```
+
+连接成功时则输出：`[db] 数据库连接成功: PostgreSQL 16.x (host=..., port=..., db=..., user=...)`
+
+## 九、Halo 博客 OAuth 注册门禁插件（halo-plugin-oauth-register）
+
+### 9.1 组件关系
+
+| 角色 | 地址 | 说明 |
+|------|------|------|
+| 账号站（本工程） | `https://user.nmkangaroo.top` | OAuth2 授权服务器（oauth 插件提供 `/oauth/authorize`、`/oauth/token`、`/oauth/userinfo`） |
+| Halo 博客 | `https://nmkangaroo.top`（经 CF）或 `https://c7.nmkangaroo.top:2907` | 注册页门禁 + 回调接收方 |
+| 回调地址 | `https://nmkangaroo.top/apis/oauth-register.api.halo.run/v1alpha1/callback` | 两端必须完全一致 |
+
+### 9.2 客户端注册（重要）
+
+账号站 `oauth_client.client_secret` 存的是 **BCrypt 哈希**（校验用 `encoder.matches`），
+而 Halo 插件设置里填的是**明文**。因此：
+
+```sql
+-- 生成哈希（明文 secret 记为 S）
+-- 用 spring-security-crypto: new BCryptPasswordEncoder().encode(S)
+INSERT INTO oauth_client(client_id, client_secret, redirect_uri, client_name)
+VALUES ('halo', '<BCrypt 哈希>',
+        'https://nmkangaroo.top/apis/oauth-register.api.halo.run/v1alpha1/callback',
+        'Halo 博客')
+ON CONFLICT (client_id) DO UPDATE
+  SET client_secret = EXCLUDED.client_secret, redirect_uri = EXCLUDED.redirect_uri;
+```
+
+> 曾踩坑：直接把明文写进 `client_secret` 会导致 `/oauth/token` 返回 `401 invalid_client`。
+
+### 9.3 Halo 侧安装
+
+1. 把 `halo-plugin-oauth-register/build/libs/halo-plugin-oauth-register-1.0.0.jar`
+   复制为 `<halo-data>/plugins/oauth-register-1.0.0.jar`（**文件名必须是 `插件名-版本.jar`**，否则 Halo 找不到）。
+2. Halo 插件记录不在库里时不会自动注册，需在 `extensions` 表补三条：
+   `Plugin`、`Setting`、`ConfigMap`（`/registry/plugins/...`、`/registry/settings/...`、`/registry/configmaps/oauth-register-config`），
+   或在 Halo 后台用「上传插件」安装（推荐）。
+3. 设置值存放在 ConfigMap `oauth-register-config` 的 `general` 键（JSON 字符串）：
+   `enabled` / `authServerUrl` / `clientId` / `clientSecret` / `redirectUri` /
+   `registrationPagePatterns` / `registrationApiPatterns` / `gateMessage`。
+
+### 9.4 两个实现要点（踩坑记录）
+
+- **设置读取**：插件内不用 `ReactiveSettingFetcher`，改为 `ReactiveExtensionClient.fetch(ConfigMap.class, "oauth-register-config")`
+  再手工 JSON 反序列化。前者在手工导入插件记录的场景下会抛
+  `cacheInvalidateWhen expects a value, source completed empty`，导致门禁静默失效。
+- **写入数据库的 JSON 转义**：直接 `INSERT ... 'JSON'` 容易多重转义损坏，
+  推荐 `FROM_BASE64('...')` 写入，避免引号/反斜杠被 SQL 层吞掉；
+  校验时用 `mariadb -N --raw --binary-mode` 读取，否则客户端展示会再度转义误导排查。
+
+## 十、远程编译（Azul Zulu 25 + Maven）
+
+服务器现成工具链（一次性安装，已就绪）：
+
+| 组件 | 路径 |
+|------|------|
+| Azul Zulu JDK 25.0.1 | `/home/admin/toolchain/zulu25.30.17-ca-jdk25.0.1-linux_x64` |
+| Maven 3.9.16 | `/home/admin/toolchain/apache-maven-3.9.16` |
+| 本地仓库 | `/home/admin/.m2/repository` |
+
+编译命令（在服务器 `/home/admin/nm-account`）：
+
+```bash
+JAVA_HOME=/home/admin/toolchain/zulu25.30.17-ca-jdk25.0.1-linux_x64 \
+MAVEN_OPTS="-Xmx512m -Xss512k" \
+/home/admin/toolchain/apache-maven-3.9.16/bin/mvn -B \
+  -Dmaven.repo.local=/home/admin/.m2/repository clean package -DskipTests
+```
+
+实测：首轮含依赖下载约 7 分钟（服务器 1.6G 内存 + zram，`-Xmx512m` 足够），BUILD SUCCESS。
+产物在 `nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar`，插件 jar 拷到 `plugins/` 后重启容器即可。
+注意：root 用户下 Maven 读的是 `/root/.m2/settings.xml`，镜像配置要么写到那里，要么显式 `-s` 指定。
+
+## 十一、OAuth 回调地址跟随访问域名
+
+插件设置新增 `dynamicRedirect`（默认开启）：
+
+- 开启：回调地址 = 当前请求的 `scheme://host[:port]` + `/apis/oauth-register.api.halo.run/v1alpha1/callback`，
+  从 `https://c7.nmkangaroo.top:2907` 进来的访客验证后回到同一入口，不会被顶到公网域名。
+- 关闭：始终使用设置里的固定 `redirectUri`。
+
+配套两点必须到位：
+
+1. 账号站 `oauth_client.redirect_uri` 支持**英文逗号分隔的多个地址**（白名单，命中任一即通过）：
+   `https://nmkangaroo.top/apis/.../callback,https://c7.nmkangaroo.top:2907/apis/.../callback`
+2. 反向代理要透传带端口的 Host：
+   `proxy_set_header X-Forwarded-Host $http_host;`（只写 `Host $host` 会丢掉 `:2907`，回调端口变默认 443）
+
+## 十二、友好错误页与注册 403 处理
+
+### 12.1 账号站错误页
+
+`nm-account-core` 新增 `FriendlyErrorController`（实现 Spring Boot 的 `ErrorController`，映射 `/error`）：
+
+- 浏览器（`Accept` 含 `text/html`，或路径不是 `/api/**`）→ 返回与站点同风格的 HTML 卡片（404/403/401/5xx 各有文案、访问路径、时间）
+- 接口（`/api/**` 或 `Accept: application/json`）→ 返回 `{success:false,status,error,path,trace?}`
+
+坑位：`Map.of()` 不接受 null 值，`trace` 为空时必须用 `LinkedHashMap` 或先判空，否则 `/error` 自己会抛 NPE 变成 Tomcat 裸错误页。
+
+### 12.2 Halo 注册提交 403
+
+Halo 对 CSRF 校验失败 / 已登录状态下的注册提交会返回 `403 text/plain "Access Denied"`。
+插件在 `handleRegistrationSubmit` 里包了一层 `ServerHttpResponseDecorator`：命中 403 时改写为
+`303 → /signup?error=注册提交未通过校验，请刷新注册页后重试；若仍失败，请先退出博客登录状态`。
+
+坑位（重要）：**Spring Framework 7 起 `HttpHeaders` 不再是可写 Map，`remove(Object)` 已被移除**，
+调用会抛 `NoSuchMethodError: java.util.List org.springframework.http.HttpHeaders.remove(java.lang.Object)`。
+Halo 2.27 用 Spring 7，所以改写响应时只能用 `set(...)` 覆盖，不能 `remove(...)` / `clear()`。
+
+## 十三、Halo 插件在服务器上用 javac 远程构建
+
+Gradle 构建在本机会受 `build/reports/problems/problems-report.html` 权限限制影响，服务器上也缺 Gradle/网络，
+因此可在服务器直接用 **javac + Halo 自带依赖** 构建（目录 `/home/admin/halo-build`）：
+
+前置（一次性）：
+```bash
+# 依赖：直接从运行中的 Halo 容器取出，避免联网下载
+docker cp 1Panel-halo-9HSz:/application/lib            /home/admin/halo-build/libs
+docker cp 1Panel-halo-9HSz:/application/application.jar /home/admin/halo-build/halo.jar
+unzip -q halo.jar -d halo-classes
+# Lombok（需支持 JDK25 的 1.18.42；旧版在 JDK25 上会 ExceptionInInitializerError）
+# JDK：/home/admin/toolchain/zulu21.54.201-ca-jdk21.0.13.1-linux_x64 （Halo/Gradle 用 21 最稳）
+```
+
+构建脚本（`/tmp/remote_build.sh`）关键点，缺一不可：
+1. `javac -source 17 -target 17 -proc:full -processorpath lombok.jar -cp "libs/*:halo-classes:lombok.jar"`
+2. 手工生成 **`META-INF/plugin-components.idx`**（Gradle 插件会自动生成，手写构建必须补，
+   否则插件能 start 但 `@Component` 全都不注册 —— 表现为门禁完全失效）
+3. `jar cfm` 的 MANIFEST 必须带 **`Plugin-Main-Class: run.halo.app.plugin.BasePlugin`**
+4. 运行期不要依赖 `org.springframework.data.domain.Sort`（`spring-data-commons` 不在 Halo 运行时依赖里，
+   会 `Failed to load class ...`），排序改用 `java.util.Comparator`
+5. `console/`、`plugin.yaml`、`settings.yaml`、`extensions/` 从已有 jar 里取出一起打进新 jar
+
+## 十四、注册流程最终实现（重要）
+
+经过多轮排查，Halo 侧注册的**真正约束**是：
+
+- 请求体**绝对不能读**：链上其它插件（auth-ui 等）可能已消费 body，我们 join 后再转发会让下游拿到空表单
+  （页面显示多个「不能为空」），还会破坏 CSRF（403 Access Denied）。
+- 成功判定不要依赖响应状态码：站点其它插件（如验证码插件）可能在成功重定向之后把响应改成 403/500。
+  现在的做法是比较「注册前后最新的 Halo 用户」，出现新用户即视为成功，再写对照表。
+- 对照表 `OAuthBinding` 字段：`spec.haloUsername` / `spec.oauthUserId` / `spec.oauthUsername` / `spec.boundAt`。
+
+## 十五、回调 500 与 Console 菜单（坑位）
+
+1. **OAuth 回调返回 500**：不要在对 `/apis/**` 的回调重定向里调用 `response.setComplete()`。
+   它会提前提交响应使 headers 变为只读，外层 `CorsWebFilter` 的后置 CORS 处理对只读 headers
+   `addAll` 抛 `UnsupportedOperationException`，Netty 以 500 回给浏览器。
+   修复：只 `setStatusCode(303)` + `set(LOCATION)`，返回 `Mono.empty()`，交给 HttpWebHandlerAdapter 顶层统一提交。
+   日志特征：`ReadOnlyHttpHeaders.addAll` / `DefaultCorsProcessor.process` / `already committed (303)`。
+
+2. **Console「工具」菜单不显示**：`ui/src/index.ts` 的 definePlugin 路由要同时满足
+   `parentName: "ToolsRoot"` 与 `meta.menu.group: "tool"`，缺 `group` 不会挂到工具分组。
+
+3. **插件静态资源被 Cloudflare 缓存**：`/plugins/{name}/assets/**` 带 `cache-control: max-age=31536000`，
+   CF 命中(HIT)后更新 bundle 不生效。Halo 用 `?v={version}` 作缓存键，**升 plugin.yaml 的
+   `spec.version`（如 1.0.0→1.0.1）** 即可换缓存键（`?v=1.0.1` → cf-cache-status MISS）。
+
+## 十六、门禁唯一性校验的正确写法（重要）
+
+Reactor 里「判定 + 拒绝」的常见坑：拒绝分支返回 `Mono<Void>`（空），若外层再套
+`.switchIfEmpty(放行逻辑)`，空结果会被当成「没有命中」而**继续放行**，表现为
+「日志说拒绝了，账号却还是创建成功」。
+
+正确写法（拒绝/通过两支都要返回一个「非空」信号再分支）：
+
+```java
+bindingService.findByIdentity(identity)
+    .map(Optional::of)
+    .defaultIfEmpty(Optional.empty())
+    .flatMap(found -> found.isPresent()
+        ? reject(exchange, found.get())   // Mono<Void> 空也没关系，因为没有 switchIfEmpty 兜底
+        : allow(exchange));
+```
+
+另：`String.formatted()` 遇到模板里的 CSS `width:100%` 会抛
+`UnknownFormatConversionException`，HTML 模板一律用占位符 + `replace`。
+
+## 十七、授权端点错误页与客户端展示名
+
+1. `/oauth/authorize`（GET/POST）的错误分支不再返回裸 JSON，而是卡片式 HTML 错误页：
+   invalid_request（400 授权请求不完整）、invalid_client（400 无法识别这个应用）、
+   unauthorized（401 登录状态已失效/已过期，含重新登录按钮并回跳授权页）。
+2. 同意页的客户端展示名优先**从 Halo 站点读取**：按 redirect_uri 推导站点 origin，
+   抓 `origin/rss.xml` 的频道 `<title>`（= Halo 站点名，如「2907基地」），缓存 10 分钟；
+   失败回退 `oauth_client.client_name`，再回退 `client_id`。想换显示名可直接改 Halo 站点标题。
+3. `invalid_client` 触发条件（排查入口）：`oauth_client` 表查不到该 client_id，
+   或请求 redirect_uri 与登记值不完全一致 —— redirect_uri 为逗号分隔白名单、逐个精确匹配
+   （协议/域名/端口/路径必须完全相同）。

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NM Account · 账号中心</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="navbar">
+  <a class="logo" href="/">NM Account</a>
+  <nav id="nav-right"></nav>
+</header>
+
+<main class="container">
+  <div class="card" style="text-align:center; padding:56px 26px;">
+    <h1 style="font-size:30px; font-weight:500; margin-bottom:14px;">一个账号，畅行所有应用</h1>
+    <p style="color:var(--muted); font-size:15px; margin-bottom:28px;">
+      NM Account 是模块化的统一账号系统，支持登录、注册与第三方应用授权。
+    </p>
+    <div id="cta"></div>
+  </div>
+</main>
+
+<script src="/app.js"></script>
+<script>
+(async () => {
+  await initNavbar();
+  const me = await fetchMe();
+  document.getElementById('cta').innerHTML = me
+    ? `<a class="btn" href="/profile.html">进入个人中心</a>`
+    : `<a class="btn" href="/login.html">立即登录</a> <a class="btn ghost" href="/register.html">注册新账号</a>`;
+})();
+</script>
+</body>
+</html>

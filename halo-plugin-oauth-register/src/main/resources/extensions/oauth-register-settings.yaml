@@ -1,0 +1,74 @@
+apiVersion: v1alpha1
+kind: Setting
+metadata:
+  name: oauth-register-settings
+spec:
+  forms:
+    - group: general
+      label: 基础设置
+      formSchema:
+        - $formkit: checkbox
+          name: enabled
+          id: enabled
+          key: enabled
+          label: 启用 OAuth 注册门禁
+          value: true
+        - $formkit: text
+          name: authServerUrl
+          id: authServerUrl
+          key: authServerUrl
+          label: 账号站地址（NM Account）
+          value: https://user.nmkangaroo.top
+          validation: required|length:1,255
+          help: 例如 https://user.nmkangaroo.top，不带末尾斜杠
+        - $formkit: text
+          name: clientId
+          id: clientId
+          key: clientId
+          label: OAuth Client ID
+          value: halo
+          validation: required|length:1,64
+        - $formkit: password
+          name: clientSecret
+          id: clientSecret
+          key: clientSecret
+          label: OAuth Client Secret
+          validation: required|length:1,128
+          help: 与账号站 oauth_client 表中配置的 client_secret 保持一致
+        - $formkit: text
+          name: redirectUri
+          id: redirectUri
+          key: redirectUri
+          label: OAuth 回调地址（仅当关闭“跟随访问域名”时使用）
+          value: https://nmkangaroo.top/apis/oauth-register.api.halo.run/v1alpha1/callback
+          validation: length:1,255
+          help: 固定回调地址；需与账号站 oauth_client 表登记的 redirect_uri 完全一致
+        - $formkit: checkbox
+          name: dynamicRedirect
+          id: dynamicRedirect
+          key: dynamicRedirect
+          label: 回调地址跟随访问域名
+          value: true
+          help: 开启后按当前访问的域名自动生成回调地址（例如经 c7.nmkangaroo.top:2907 访问就回该入口）；账号站 oauth_client 需登记全部入口
+        - $formkit: textarea
+          name: registrationPagePatterns
+          id: registrationPagePatterns
+          key: registrationPagePatterns
+          label: 注册页面路径（Ant 风格，逐行一个）
+          value: "/signup\n/register\n/uc/register"
+          rows: 3
+        - $formkit: textarea
+          name: registrationApiPatterns
+          id: registrationApiPatterns
+          key: registrationApiPatterns
+          label: 注册提交 API 路径（Ant 风格，逐行一个）
+          value: "/signup\n/apis/uc.api.registration.halo.run/v1alpha1/register\n/apis/uc.api.halo.run/v1alpha1/register\n/apis/api.uc.halo.run/v1alpha1/register"
+          rows: 4
+        - $formkit: textarea
+          name: gateMessage
+          id: gateMessage
+          key: gateMessage
+          label: 验证通过后回跳提示参数
+          value: "已通过 OAuth 身份验证，请完成注册"
+          rows: 2
+          help: 验证通过跳回注册页时追加的 verified=1 提示，主题可自行展示

@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: nm-account
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:nm_account}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+  sql:
+    init:
+      mode: never   # 改由 DatabaseInitializer 手动执行，连接失败时输出友好日志
+
+server:
+  port: 8080
+
+# 插件配置示例：oauth 插件令牌有效期（小时）
+plugins:
+  oauth-server:
+    token-ttl-hours: 2
