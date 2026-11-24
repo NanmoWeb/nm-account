@@ -52,7 +52,7 @@
         </div>
 
         <table>
-          <thead><tr><th>ID</th><th>用户名</th><th>真实姓名</th><th>角色</th><th>注册时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>用户名</th><th>真实姓名</th><th>学号</th><th>性别</th><th>角色</th><th>注册时间</th><th>操作</th></tr></thead>
           <tbody id="user-rows"></tbody>
         </table>
       </div>
@@ -121,13 +121,14 @@ async function loadUsers() {
   const res = await fetch('/api/admin/users');
   if (!res.ok) {
     document.getElementById('user-rows').innerHTML =
-      `<tr><td colspan="6" style="color:var(--danger)">${res.status === 403 ? '需要管理员权限' : '请先登录'}</td></tr>`;
+      `<tr><td colspan="8" style="color:var(--danger)">${res.status === 403 ? '需要管理员权限' : '请先登录'}</td></tr>`;
     return;
   }
   const users = await res.json();
   document.getElementById('user-rows').innerHTML = users.map(u => `
     <tr>
       <td>${u.id}</td><td>${u.username}</td><td>${u.real_name ?? '-'}</td>
+      <td>${u.student_no ?? '-'}</td><td>${u.gender === 'male' ? '男' : (u.gender === 'female' ? '女' : '-')}</td>
       <td><span class="badge ${u.role}">${u.role === 'admin' ? '管理员' : '用户'}</span></td>
       <td>${(u.created_at ?? '').replace('T',' ').substring(0,19)}</td>
       <td>${u.username === 'admin' ? '-' : `<a href="javascript:void(0)" style="color:var(--danger)" onclick="delUser(${u.id},'${u.username}',this)">删除</a>`}</td>

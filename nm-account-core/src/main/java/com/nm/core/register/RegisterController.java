@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>注册业务逻辑不在核心实现，而是委托给注册插件通过扩展点
  * {@link RegistrationHandler} 注册进来的实现；未加载注册插件时返回 503。
- * 注册要求：用户名 / 密码 / 真实姓名 + 二选一证件（学生证号 / 借书证号），不填邮箱。</p>
+ * 注册要求：用户名 / 密码 / 真实姓名 + 二选一证件（学籍号 / 借书证号）+ 学籍号时必填性别，不填邮箱。</p>
  */
 @RestController
 @RequestMapping("/api")
@@ -31,7 +31,8 @@ public class RegisterController {
     }
 
     public record RegisterRequest(String username, String password, String realName,
-                                  String cardType, String cardNumber, String turnstileToken) {
+                                  String cardType, String cardNumber, String gender,
+                                  String turnstileToken) {
     }
 
     @PostMapping("/register")
@@ -47,7 +48,7 @@ public class RegisterController {
         RegistrationHandler.RegistrationRequest regReq =
                 new RegistrationHandler.RegistrationRequest(
                         req.username(), req.password(), req.realName(),
-                        req.cardType(), req.cardNumber(), req.turnstileToken());
+                        req.cardType(), req.cardNumber(), req.gender(), req.turnstileToken());
 
         // 依次执行注册前置守卫（如 Turnstile 人机验证）；任一拦截即返回
         for (RegistrationGuard guard : pluginManager.getGuards()) {

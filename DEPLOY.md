@@ -460,3 +460,45 @@ cd nm-account-plugins && mvn -DskipTests package
    JWK 输出必须用 **base64url**（`-`/`_`、无 padding），而 PKCS#8/X.509 落库用
    **标准 Base64** 更省事；两者混用会抛 `Illegal base64 character 5f`。
    读取时兼容两种编码即可平滑升级。
+
+## 二十四、学籍号注册与花名册维护
+
+**学籍号** 19 位 = `31010420083`(11) + 级数(4) + **全班顺次序号**(4)：
+
+- 级数 + 3 = 借书证届数（2026 级 → 2029 届）；
+- 末四位是顺次序号：学号 `0101` 对应 `0001`，按「班号升序 → 男生 01–50 → 女生 51–99」连续编号；
+- 服务端用花名册 `nm_class_roster` 把顺次序号反查成（班级, 班内序号, 性别），
+  再派生 8 位学号（届数+班+序号，即借书证号去掉校验位）作为业务主键；
+- 注册时选择的性别必须与反查结果一致，否则拒绝。
+
+**年度切换**（以 2027 级为例）
+
+1. 配置项：`plugins.register.cohort` 改为 `2030`（= 2027 + 3）；
+   `plugins.register.student-prefix` 若学籍号前缀变化则一并改
+   （也可用 `REGISTER_COHORT` / `REGISTER_STUDENT_PREFIX` 环境变量覆盖）；
+2. 花名册：插入新级数各班人数，**不填则该级无法用学籍号注册**（会提示改用借书证号）：
+
+   ```sql
+   INSERT INTO nm_class_roster(grade_year, class_no, male_count, female_count) VALUES
+     (2027, 1, 22, 30), (2027, 2, 21, 29) /* … 10 个班 */;
+   ```
+
+3. 重启宿主。旧届数花名册可保留，仅新注册按新配置校验。
+
+**当年人数调整**（学生转入转出）：
+
+```sql
+UPDATE nm_class_roster SET male_count = 24 WHERE grade_year = 2026 AND class_no = 1;
+```
+
+> 人数一变，之后所有学籍号的顺次序号→学号映射都会跟着变（因为顺次序号是连续编的），
+> 因此**花名册应在开学核定后尽早固定**；已注册账号的 `student_no` 不回溯修改。
+> 若需人工补录账号，管理后台「创建账号」不填学号/性别字段即可。
+
+**自检 SQL**：查看某级各班人数与派生区间
+
+```sql
+SELECT class_no, male_count, female_count,
+       sum(male_count + female_count) OVER (ORDER BY class_no) AS cumulative
+FROM nm_class_roster WHERE grade_year = 2026 ORDER BY class_no;
+```

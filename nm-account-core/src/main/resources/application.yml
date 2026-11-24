@@ -29,10 +29,13 @@ app:
 # INIT_ADMIN_USER: admin
 # INIT_ADMIN_PASSWORD: 请通过环境变量注入，勿写入版本库
 
-# 插件配置示例：oauth 插件令牌有效期（小时）
+# 插件配置
 plugins:
   oauth-server:
-    token-ttl-hours: 2
+    token-ttl-hours: 2          # OAuth 访问令牌 / id_token 有效期（小时）
+  register:
+    cohort: ${REGISTER_COHORT:2029}            # 借书证届数；级数 = 届数 - 3
+    student-prefix: ${REGISTER_STUDENT_PREFIX:31010420083}   # 学籍号前 11 位
     # OIDC issuer / discovery 中的端点前缀。留空则按请求的
     # X-Forwarded-Proto + X-Forwarded-Host 推导；反代未透传时请在此固定公网地址。
     # issuer: https://user.nmkangaroo.top

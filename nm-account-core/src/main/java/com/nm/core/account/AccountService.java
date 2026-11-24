@@ -71,8 +71,8 @@ public class AccountService {
 
     public List<Map<String, Object>> listAccounts() {
         return jdbc.queryForList(
-                "SELECT id, username, email, real_name, card_type, card_number, role, created_at "
-                        + "FROM nm_user ORDER BY id");
+                "SELECT id, username, email, real_name, card_type, card_number, student_no, gender, "
+                        + "role, created_at FROM nm_user ORDER BY id");
     }
 
     public Map<String, Object> profile(String username) {

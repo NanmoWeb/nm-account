@@ -80,3 +80,34 @@ CREATE TABLE IF NOT EXISTS oauth_signing_key (
     public_key  TEXT        NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ===== 学籍号注册（2026-11 新增）=====
+-- student_no：由学籍号派生的 8 位学号（届数4 + 班级2 + 班内序号2，即借书证号去掉校验位）
+-- 作为学生的业务主键（唯一），id 仍作代理主键供 JWT sub 等场景使用
+ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS student_no VARCHAR(16);
+ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS gender     VARCHAR(8);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_nm_user_student_no
+    ON nm_user(student_no) WHERE student_no IS NOT NULL;
+
+-- 班级花名册：用于校验学籍号末四位是否落在该班该性别的人数范围内
+-- 男：序号 01 ~ male_count；女：序号 51 ~ 50 + female_count
+CREATE TABLE IF NOT EXISTS nm_class_roster (
+    grade_year   SMALLINT NOT NULL,   -- 级数（如 2026），借书证届数 = 级数 + 3
+    class_no     SMALLINT NOT NULL,
+    male_count   SMALLINT NOT NULL,
+    female_count SMALLINT NOT NULL,
+    PRIMARY KEY (grade_year, class_no)
+);
+
+INSERT INTO nm_class_roster(grade_year, class_no, male_count, female_count) VALUES
+    (2026, 1, 23, 36),
+    (2026, 2, 20, 29),
+    (2026, 3, 22, 21),
+    (2026, 4, 22, 26),
+    (2026, 5, 21, 27),
+    (2026, 6, 22, 26),
+    (2026, 7, 16, 32),
+    (2026, 8, 14, 34),
+    (2026, 9, 15, 33),
+    (2026, 10, 16, 32)
+ON CONFLICT (grade_year, class_no) DO NOTHING;
