@@ -7,13 +7,26 @@
 <link rel="stylesheet" href="/style.css">
 <style>
   .layout { display: flex; gap: 20px; }
-  .side { width: 200px; }
+  .side { width: 200px; flex: 0 0 200px; }
   .side .card { padding: 10px; }
   .side a { display: block; padding: 10px 14px; border-radius: 6px; color: var(--text); font-size: 14px; }
   .side a.active, .side a:hover { background: #e8f0fe; color: var(--primary); }
-  .main { flex: 1; }
+  .main { flex: 1; min-width: 0; }
   .table-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
   .table-head h3 { margin: 0; }
+
+  /* 列显示控制 */
+  .col-toggle { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+  .col-toggle-label { color: var(--muted); font-size: 13px; }
+  .col-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0;
+              padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px;
+              font-size: 13px; cursor: pointer; user-select: none; }
+  .col-chip input { margin: 0; }
+  .col-chip.on { border-color: var(--primary); color: var(--primary); background: #e8f0fe; }
+
+  .btn.small { padding: 5px 12px; font-size: 12.5px; }
+  .badge.ok { background: #e6f4ea; color: var(--ok); }
+
   /* 创建账号弹窗 */
   .modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none;
                 align-items: center; justify-content: center; z-index: 100; }
@@ -36,307 +49,11 @@
 </header>
 
 <main class="container">
-  <div class="layout">
-    <aside class="side">
-      <div class="card">
-        <a href="javascript:void(0)" class="active" onclick="show('users')">👤 用户管理</a>
-        <a href="javascript:void(0)" onclick="show('plugins')">🧩 插件管理</a>
-        <a href="javascript:void(0)" onclick="show('settings')">🛡️ 安全设置</a>
-      </div>
-    </aside>
-    <section class="main">
-      <div id="panel-users" class="card">
-        <div class="table-head">
-          <h3>用户管理</h3>
-          <button class="btn" onclick="openCreateModal()">➕ 创建账号</button>
-        </div>
-
-        <table>
-          <thead><tr><th>ID</th><th>用户名</th><th>真实姓名</th><th>学号</th><th>性别</th><th>角色</th><th>注册时间</th><th>操作</th></tr></thead>
-          <tbody id="user-rows"></tbody>
-        </table>
-      </div>
-      <div id="panel-plugins" class="card" style="display:none;">
-        <h3 style="margin-bottom:16px;">已加载插件</h3>
-        <table>
-          <thead><tr><th>ID</th><th>名称</th><th>版本</th><th>状态</th></tr></thead>
-          <tbody id="plugin-rows"></tbody>
-        </table>
-        <p style="color:var(--muted);font-size:13px;margin-top:14px;">
-          插件通过 SPI 机制在启动时自动装载，路由与扩展点统一注册到宿主。
-        </p>
-      </div>
-      <div id="panel-settings" class="card" style="display:none;">
-        <h3 style="margin-bottom:6px;">Cloudflare Turnstile 人机验证</h3>
-        <p style="color:var(--muted);font-size:13px;margin-bottom:18px;">
-          在 Cloudflare 控制台创建 Turnstile 站点后，将 Site key 与 Secret key 填入下方保存。
-          两项均填写后注册页将显示人机验证；留空即关闭验证。
-        </p>
-        <label>Site key（公开，用于前端渲染组件）</label>
-        <input id="ts-sitekey" placeholder="例如 0x4AAAAAAAB..." style="margin-bottom:16px;">
-        <label>Secret key（仅服务端校验，绝不下发前端）</label>
-        <input id="ts-secret" type="password" placeholder="例如 0x4AAAAAAAB..." style="margin-bottom:20px;">
-        <div style="display:flex; gap:12px; align-items:center;">
-          <button class="btn" onclick="saveSettings()">保存配置</button>
-          <div class="msg" id="ts-msg" style="flex:1; margin:0;"></div>
-        </div>
-
-        <hr style="border:0;border-top:1px solid var(--border);margin:26px 0 22px;">
-
-        <h3 style="margin-bottom:6px;">登录失败限流</h3>
-        <p style="color:var(--muted);font-size:13px;margin-bottom:18px;">
-          同一 IP + 用户名连续失败达到阈值后锁定，锁定期内即使密码正确也会拒绝登录（返回 429）。
-          保存后约 10 秒内生效，无需重启。
-        </p>
-        <label>连续失败阈值（次，1–100）</label>
-        <input id="rl-max-failures" type="number" min="1" max="100" step="1" placeholder="5"
-               style="margin-bottom:16px;">
-        <label>锁定时长（分钟，1–1440）</label>
-        <input id="rl-lock-minutes" type="number" min="1" max="1440" step="1" placeholder="15"
-               style="margin-bottom:16px;">
-        <label>失败计数窗口（分钟，1–1440）</label>
-        <input id="rl-window-minutes" type="number" min="1" max="1440" step="1" placeholder="15"
-               style="margin-bottom:20px;">
-        <div style="display:flex; gap:12px; align-items:center;">
-          <button class="btn" onclick="saveSecurity()">保存限流配置</button>
-          <button class="btn ghost" type="button" onclick="loadSettings()">恢复显示当前值</button>
-          <div class="msg" id="rl-msg" style="flex:1; margin:0;"></div>
-        </div>
-      </div>
-    </section>
-  </div>
+  <div id="app"></div>
 </main>
 
 <script src="/app.js"></script>
-<script>
-function show(panel) {
-  ['users', 'plugins', 'settings'].forEach(p => {
-    document.getElementById('panel-' + p).style.display = p === panel ? '' : 'none';
-  });
-  document.querySelectorAll('.side a').forEach(a => a.classList.remove('active'));
-  event.target.classList.add('active');
-}
-
-async function loadUsers() {
-  const res = await fetch('/api/admin/users');
-  if (!res.ok) {
-    document.getElementById('user-rows').innerHTML =
-      `<tr><td colspan="8" style="color:var(--danger)">${res.status === 403 ? '需要管理员权限' : '请先登录'}</td></tr>`;
-    return;
-  }
-  const users = await res.json();
-  document.getElementById('user-rows').innerHTML = users.map(u => `
-    <tr>
-      <td>${u.id}</td><td>${u.username}</td><td>${u.real_name ?? '-'}</td>
-      <td>${u.student_no ?? '-'}</td><td>${u.gender === 'male' ? '男' : (u.gender === 'female' ? '女' : '-')}</td>
-      <td><span class="badge ${u.role}">${u.role === 'admin' ? '管理员' : '用户'}</span></td>
-      <td>${(u.created_at ?? '').replace('T',' ').substring(0,19)}</td>
-      <td>${u.username === 'admin' ? '-' : `<a href="javascript:void(0)" style="color:var(--danger)" onclick="delUser(${u.id},'${u.username}',this)">删除</a>`}</td>
-    </tr>`).join('');
-}
-
-/* ---- 创建账号弹窗 ---- */
-function openCreateModal() {
-  ['cu-username', 'cu-password', 'cu-realname'].forEach(id => document.getElementById(id).value = '');
-  document.getElementById('cu-role').value = 'user';
-  document.getElementById('cu-msg').style.display = 'none';
-  document.getElementById('create-modal').classList.add('open');
-  setTimeout(() => document.getElementById('cu-username').focus(), 50);
-}
-
-function closeCreateModal() {
-  document.getElementById('create-modal').classList.remove('open');
-}
-
-function genPassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-  const pwd = Array.from(crypto.getRandomValues(new Uint8Array(10)))
-    .map(v => chars[v % chars.length]).join('');
-  const field = document.getElementById('cu-password');
-  field.type = 'text';
-  field.value = pwd;
-  field.select();
-}
-
-async function createUser() {
-  const username = document.getElementById('cu-username').value.trim();
-  const password = document.getElementById('cu-password').value;
-  const realName = document.getElementById('cu-realname').value.trim();
-  const role = document.getElementById('cu-role').value;
-
-  // 前端校验（与后端一致）
-  if (!/^[A-Za-z0-9_]{3,32}$/.test(username)) {
-    showMsg('cu-msg', '用户名须为 3-32 位字母、数字或下划线', false); return;
-  }
-  if (password.length < 6 || password.length > 64) {
-    showMsg('cu-msg', '密码长度须为 6-64 位', false); return;
-  }
-  if (!realName) {
-    showMsg('cu-msg', '请填写真实姓名', false); return;
-  }
-
-  const res = await fetch('/api/admin/users', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password, realName, role })
-  });
-  const data = await res.json();
-  if (res.ok) {
-    closeCreateModal();
-    toast(data.message || '账号创建成功', true);
-    loadUsers();
-  } else {
-    showMsg('cu-msg', data.message || data.error, false);
-  }
-}
-
-/* 删除用户：首次点击进入"待确认"状态，3 秒内再次点击才真正删除（替代原生 confirm） */
-async function delUser(id, name, linkEl) {
-  if (!linkEl.dataset.armed) {
-    linkEl.dataset.armed = '1';
-    linkEl.textContent = '确认删除？';
-    toast('再次点击「确认删除」才会删除用户 ' + name, false);
-    setTimeout(() => {
-      if (linkEl.isConnected) {
-        delete linkEl.dataset.armed;
-        linkEl.textContent = '删除';
-      }
-    }, 3000);
-    return;
-  }
-  const res = await fetch('/api/admin/users/' + id, { method: 'DELETE' });
-  const data = await res.json();
-  toast(data.message || data.error || (res.ok ? '已删除' : '删除失败'), res.ok);
-  if (res.ok) loadUsers();
-}
-
-async function loadPlugins() {
-  const res = await fetch('/api/plugins');
-  const plugins = await res.json();
-  document.getElementById('plugin-rows').innerHTML = plugins.map(p => `
-    <tr><td>${p.id}</td><td>${p.name}</td><td>${p.version}</td>
-    <td><span class="badge user">运行中</span></td></tr>`).join('');
-}
-
-/* 解密失败哨兵值由后端返回（SecretCipher.DECRYPT_FAILED） */
-const DECRYPT_FAILED = '!decrypt-failed!';
-let secretUnreadable = false;
-
-async function loadSettings() {
-  const res = await fetch('/api/admin/settings');
-  if (!res.ok) return;
-  const settings = await res.json();
-  document.getElementById('ts-sitekey').value = settings['turnstile.sitekey'] || '';
-  const rawSecret = settings['turnstile.secret'] || '';
-  secretUnreadable = rawSecret === DECRYPT_FAILED;
-  document.getElementById('ts-secret').value = secretUnreadable ? '' : rawSecret;
-  document.getElementById('ts-secret').placeholder = secretUnreadable
-    ? '原密钥无法解密，请重新填写' : '例如 0x4AAAAAAAB...';
-  if (secretUnreadable) {
-    showMsg('ts-msg',
-      '库中的 Secret key 无法用当前密钥解密（密钥文件可能被替换）。请重新填写后保存，否则人机验证将失效。',
-      false);
-  }
-  document.getElementById('rl-max-failures').value =
-    settings['security.login.max-failures'] || 5;
-  document.getElementById('rl-lock-minutes').value =
-    settings['security.login.lock-minutes'] || 15;
-  document.getElementById('rl-window-minutes').value =
-    settings['security.login.window-minutes'] || 15;
-}
-
-async function saveSettings() {
-  const sitekey = document.getElementById('ts-sitekey').value.trim();
-  const secret = document.getElementById('ts-secret').value.trim();
-  const payload = { 'turnstile.sitekey': sitekey };
-  // 解不开且未重新填写时，不要提交空值，避免把原密文覆盖成空
-  if (!(secretUnreadable && secret === '')) {
-    payload['turnstile.secret'] = secret;
-  } else {
-    showMsg('ts-msg', '原 Secret key 无法解密，请输入新的 Secret key 后再保存', false);
-    return;
-  }
-  const res = await fetch('/api/admin/settings', {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  showMsg('ts-msg', data.message || data.error, res.ok);
-}
-
-/* 登录失败限流：阈值/锁定/窗口，保存后约 10 秒生效 */
-async function saveSecurity() {
-  const read = (id, fallback) => {
-    const raw = document.getElementById(id).value.trim();
-    return raw === '' ? fallback : Number(raw);
-  };
-  const payload = {
-    'security.login.max-failures': read('rl-max-failures', 5),
-    'security.login.lock-minutes': read('rl-lock-minutes', 15),
-    'security.login.window-minutes': read('rl-window-minutes', 15),
-  };
-  if (!(payload['security.login.max-failures'] >= 1 && payload['security.login.max-failures'] <= 100)) {
-    showMsg('rl-msg', '连续失败阈值需在 1–100 之间', false); return;
-  }
-  if (!(payload['security.login.lock-minutes'] >= 1 && payload['security.login.lock-minutes'] <= 1440)) {
-    showMsg('rl-msg', '锁定时长需在 1–1440 分钟之间', false); return;
-  }
-  if (!(payload['security.login.window-minutes'] >= 1 && payload['security.login.window-minutes'] <= 1440)) {
-    showMsg('rl-msg', '计数窗口需在 1–1440 分钟之间', false); return;
-  }
-  const res = await fetch('/api/admin/settings', {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  showMsg('rl-msg', res.ok ? '已保存，约 10 秒内生效' : (data.message || data.error || '保存失败'), res.ok);
-}
-
-(async () => {
-  const me = await fetchMe();
-  if (!me) { location.href = '/login.html'; return; }
-  initNavbar();
-  if (me.role !== 'admin') {
-    document.querySelector('.main').innerHTML =
-      '<div class="card" style="color:var(--danger);">403 · 需要管理员权限</div>';
-    return;
-  }
-  loadUsers();
-  loadPlugins();
-  loadSettings();
-})();
-</script>
-
-<!-- 创建账号弹窗 -->
-<div class="modal-mask" id="create-modal" onclick="if(event.target===this) closeCreateModal()">
-  <div class="modal">
-    <button class="close" onclick="closeCreateModal()" title="关闭">✕</button>
-    <h3>创建账号</h3>
-    <label>用户名</label>
-    <input id="cu-username" placeholder="3-32 位字母/数字/下划线">
-
-    <label>设置密码</label>
-    <div class="pwd-row">
-      <div>
-        <input id="cu-password" type="password" placeholder="6-64 位，可点击右侧自动生成">
-      </div>
-      <button class="btn ghost" type="button" onclick="genPassword()">🎲 随机生成</button>
-    </div>
-
-    <label>真实姓名</label>
-    <input id="cu-realname" placeholder="真实姓名">
-
-    <label>角色</label>
-    <select id="cu-role">
-      <option value="user">用户</option>
-      <option value="admin">管理员</option>
-    </select>
-
-    <div style="display:flex; gap:12px; align-items:center; margin-top:22px;">
-      <button class="btn" onclick="createUser()">确认创建</button>
-      <button class="btn ghost" type="button" onclick="closeCreateModal()">取消</button>
-    </div>
-    <div class="msg" id="cu-msg"></div>
-  </div>
-</div>
+<script src="/vendor/vue.runtime.global.prod.js"></script>
+<script src="/js/admin-app.js"></script>
 </body>
 </html>

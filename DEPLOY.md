@@ -463,13 +463,15 @@ cd nm-account-plugins && mvn -DskipTests package
 
 ## 二十四、学籍号注册与花名册维护
 
-**学籍号** 19 位 = `31010420083`(11) + 级数(4) + **全班顺次序号**(4)：
+**学籍号** 完整 19 位 = `31010420083`(11) + 级数(4) + **全班顺次序号**(4)；
+**注册页只采集后六位**（级数后两位 + 顺次序号，如 `260001`），其余由服务端按配置补全：
 
 - 级数 + 3 = 借书证届数（2026 级 → 2029 届）；
 - 末四位是顺次序号：学号 `0101` 对应 `0001`，按「班号升序 → 男生 01–50 → 女生 51–99」连续编号；
 - 服务端用花名册 `nm_class_roster` 把顺次序号反查成（班级, 班内序号, 性别），
   再派生 8 位学号（届数+班+序号，即借书证号去掉校验位）作为业务主键；
-- 注册时选择的性别必须与反查结果一致，否则拒绝。
+- 注册时选择的性别必须与反查结果一致，否则拒绝；
+- 任何证件号校验失败都只返回「卡号错误」，不暴露具体原因（防枚举）。
 
 **年度切换**（以 2027 级为例）
 
@@ -502,3 +504,26 @@ SELECT class_no, male_count, female_count,
        sum(male_count + female_count) OVER (ORDER BY class_no) AS cumulative
 FROM nm_class_roster WHERE grade_year = 2026 ORDER BY class_no;
 ```
+
+## 二十五、前端结构（Vue 3，自托管运行时）
+
+`register.html` 与 `admin.html` 用 **Vue 3** 实现，但没有打包步骤：
+
+| 文件 | 作用 |
+|---|---|
+| `static/vendor/vue.runtime.global.prod.js` | 自托管的 Vue 3 运行时构建（v3.5.x，约 112KB） |
+| `static/js/register-app.js` | 注册页应用（`h()` 渲染函数） |
+| `static/js/admin-app.js` | 管理后台应用（用户/插件/安全设置 + 列显示控制） |
+| `static/app.js` | 共享工具：`fetchMe` / `initNavbar` / `showMsg` / `toast` |
+
+**为什么用运行时构建 + 渲染函数**：安全响应头里的 CSP 没有 `unsafe-eval`，
+而 Vue 的模板字符串需要在浏览器里编译（用到 `new Function`）。改用 `h()` 后不需要编译，
+CSP 保持严格。若以后要写模板，必须改成构建期预编译，不要直接放宽 CSP。
+
+**列显示控制**：管理后台「用户管理」上方有「显示列」勾选条，8 列（ID/用户名/真实姓名/学号/
+性别/角色/注册时间/操作）均可隐藏，偏好写入 `localStorage` 的 `nm.admin.userColumns`；
+至少保留一列。
+
+**升级 Vue**：直接用新版本同名文件覆盖 `vendor/vue.runtime.global.prod.js`
+（从 `https://cdn.jsdelivr.net/npm/vue@3/dist/vue.runtime.global.prod.js` 获取），
+重启宿主即可，无需重新构建前端。
