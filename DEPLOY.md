@@ -535,3 +535,24 @@ CSP 保持严格。若以后要写模板，必须改成构建期预编译，不�
 **升级 Vue**：直接用新版本同名文件覆盖 `vendor/vue.runtime.global.prod.js`
 （从 `https://cdn.jsdelivr.net/npm/vue@3/dist/vue.runtime.global.prod.js` 获取），
 重启宿主即可，无需重新构建前端。
+
+## 二十六、静态资源缓存（Cloudflare）
+
+`style.css` / `app.js` / `js/*.js` / `vendor/*.js` 会被 Cloudflare 按扩展名长期缓存，
+改了文件但**不换 URL**时，浏览器仍会拿到旧版本（源站已是新代码、经 CF 仍是旧的）。
+
+约定：改动前端资源时同步提升页面里的版本参数（当前 `?v=20261125-1`）：
+
+```html
+<link rel="stylesheet" href="/style.css?v=20261125-1">
+<script src="/app.js?v=20261125-1"></script>
+<script src="/vendor/vue.runtime.global.prod.js?v=20261125-1"></script>
+<script src="/js/admin-app.js?v=20261125-1"></script>
+```
+
+排查方法：对比源站与 CF 返回的内容是否一致
+
+```bash
+curl -s -H "Host: user.nmkangaroo.top" http://127.0.0.1:6666/js/admin-app.js | grep -c 关键词
+curl -s https://user.nmkangaroo.top/js/admin-app.js | grep -c 关键词
+```

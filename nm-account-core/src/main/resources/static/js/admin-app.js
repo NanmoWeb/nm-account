@@ -38,11 +38,24 @@
       const createForm = reactive({ username: '', password: '', realName: '', role: 'user' });
       const createMsg = reactive({ text: '', ok: true });
       const deleting = reactive({ id: null, until: 0 });
+
+      /* ---- OAuth 客户端管理 ---- */
+      const clients = ref([]);
+      const clientMsg = ref('');
+      const clientModal = reactive({ open: false });
+      const clientForm = reactive({
+        clientId: '', clientName: '', clientType: 'confidential',
+        redirectUri: '', clientSecret: ''
+      });
+      const clientFormMsg = reactive({ text: '', ok: true });
+      const secretModal = reactive({ open: false, clientId: '', secret: '', rotated: false });
+      const armClient = reactive({ id: null, until: 0 });
       // 删除二次确认有 3 秒窗口，用 1s 心跳让按钮文案与状态同步
       const nowTick = ref(Date.now());
       setInterval(() => {
         nowTick.value = Date.now();
         if (deleting.id !== null && nowTick.value > deleting.until) deleting.id = null;
+        if (armClient.id !== null && nowTick.value > armClient.until) armClient.id = null;
       }, 1000);
 
       function loadColumns() {
@@ -206,6 +219,101 @@
         flashSettings('rl', res.ok ? '已保存，约 10 秒内生效' : (data.message || data.error || '保存失败'), res.ok);
       }
 
+      async function loadClients() {
+        const res = await fetch('/api/admin/oauth-clients');
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          clients.value = [];
+          clientMsg.value = data.error || '加载失败';
+          return;
+        }
+        clientMsg.value = '';
+        clients.value = await res.json();
+      }
+
+      function openClientModal() {
+        clientForm.clientId = '';
+        clientForm.clientName = '';
+        clientForm.clientType = 'confidential';
+        clientForm.redirectUri = '';
+        clientForm.clientSecret = '';
+        clientFormMsg.text = '';
+        clientModal.open = true;
+      }
+
+      async function createClient() {
+        const body = new URLSearchParams({
+          clientId: clientForm.clientId.trim(),
+          clientName: clientForm.clientName.trim(),
+          clientType: clientForm.clientType,
+          redirectUri: clientForm.redirectUri.trim(),
+          clientSecret: clientForm.clientSecret.trim()
+        });
+        const res = await fetch('/api/admin/oauth-clients', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: body.toString()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          clientFormMsg.text = data.error || '创建失败';
+          clientFormMsg.ok = false;
+          return;
+        }
+        clientModal.open = false;
+        loadClients();
+        if (data.secret) {
+          secretModal.clientId = data.client_id;
+          secretModal.secret = data.secret;
+          secretModal.rotated = false;
+          secretModal.open = true;
+        } else {
+          toast('应用已创建（公共客户端无密钥）');
+        }
+      }
+
+      async function rotateSecret(clientId) {
+        const res = await fetch('/api/admin/oauth-clients/' + encodeURIComponent(clientId) + '/secret', {
+          method: 'POST'
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast(data.error || '重置失败', false);
+          return;
+        }
+        loadClients();
+        secretModal.clientId = data.client_id;
+        secretModal.secret = data.secret;
+        secretModal.rotated = true;
+        secretModal.open = true;
+      }
+
+      async function removeClient(client) {
+        if (armClient.id !== client.client_id || Date.now() > armClient.until) {
+          armClient.id = client.client_id;
+          armClient.until = Date.now() + 3000;
+          toast('再次点击「确认删除」才会删除应用 ' + client.client_id, false);
+          return;
+        }
+        armClient.id = null;
+        const res = await fetch('/api/admin/oauth-clients/' + encodeURIComponent(client.client_id), {
+          method: 'DELETE'
+        });
+        const data = await res.json().catch(() => ({}));
+        toast(res.ok ? '已删除' : (data.error || '删除失败'), res.ok);
+        if (res.ok) loadClients();
+      }
+
+      async function copySecret() {
+        const text = secretModal.secret;
+        try {
+          await navigator.clipboard.writeText(text);
+          toast('密钥已复制到剪贴板');
+        } catch (e) {
+          toast('复制失败，请手动选择文本复制', false);
+        }
+      }
+
       onMounted(async () => {
         const me = await fetchMe();
         if (!me) { location.href = '/login.html'; return; }
@@ -213,6 +321,7 @@
         if (me.role !== 'admin') { denied.value = true; return; }
         loadUsers();
         loadPlugins();
+        loadClients();
         loadSettings();
       });
 
@@ -367,6 +476,138 @@
         });
       }
 
+      function clientTable() {
+        return h('div', [
+          h('div', { class: 'table-head' }, [
+            h('h3', null, 'OAuth 应用'),
+            h('button', { class: 'btn', onClick: openClientModal }, '➕ 新建应用')
+          ]),
+          h('p', { style: 'color:var(--muted);font-size:13px;margin:-4px 0 16px;' },
+            '这些应用可以让用户用 NM Account 登录。客户端密钥只在创建或重置时显示一次，请立即保存。'),
+          h('table', null, [
+            h('thead', null, [h('tr', null,
+              ['客户端 ID', '名称', '类型', '回调地址', '密钥', '操作'].map((t) => h('th', { key: t }, t)))]),
+            h('tbody', null, clients.value.length === 0
+              ? [h('tr', null, [h('td', {
+                  colspan: 6,
+                  style: 'color:var(--danger)'
+                }, clientMsg.value || '暂无应用')])]
+              : clients.value.map((c) => h('tr', { key: c.client_id }, [
+                  h('td', null, [h('code', null, c.client_id)]),
+                  h('td', null, c.client_name || '-'),
+                  h('td', null, c.client_type === 'public' ? '公共（PKCE）' : '机密'),
+                  h('td', { style: 'max-width:260px;word-break:break-all;font-size:12.5px;' },
+                    c.redirect_uri),
+                  h('td', null, c.has_secret ? '已设置' : '—'),
+                  h('td', null, [
+                    c.has_secret
+                      ? h('button', {
+                          class: 'btn ghost small',
+                          style: 'margin-right:8px;',
+                          onClick: () => rotateSecret(c.client_id)
+                        }, '重置密钥')
+                      : null,
+                    h('button', {
+                      class: 'btn danger small',
+                      onClick: () => removeClient(c)
+                    }, armClient.id === c.client_id && nowTick.value <= armClient.until
+                        ? '确认删除' : '删除')
+                  ])
+                ])))
+          ])
+        ]);
+      }
+
+      function clientCreateModal() {
+        const isPublic = clientForm.clientType === 'public';
+        return h('div', {
+          id: 'client-modal',
+          class: 'modal-mask' + (clientModal.open ? ' open' : ''),
+          onClick: (e) => { if (e.target === e.currentTarget) clientModal.open = false; }
+        }, [
+          h('div', { class: 'modal' }, [
+            h('button', { class: 'close', title: '关闭', onClick: () => { clientModal.open = false; } }, '✕'),
+            h('h3', null, '新建 OAuth 应用'),
+
+            h('label', { for: 'client-id' }, '客户端 ID'),
+            h('input', {
+              id: 'client-id',
+              value: clientForm.clientId,
+              placeholder: '例如 my-app（2-64 位字母/数字/._-）',
+              onInput: (e) => { clientForm.clientId = e.target.value; }
+            }),
+
+            h('label', { for: 'client-name' }, '名称（授权页展示，可留空）'),
+            h('input', {
+              id: 'client-name',
+              value: clientForm.clientName,
+              placeholder: '例如 我的博客',
+              onInput: (e) => { clientForm.clientName = e.target.value; }
+            }),
+
+            h('label', { for: 'client-type' }, '类型'),
+            h('select', {
+              id: 'client-type',
+              value: clientForm.clientType,
+              onChange: (e) => { clientForm.clientType = e.target.value; }
+            }, [
+              h('option', { value: 'confidential' }, '机密（有密钥，服务端应用）'),
+              h('option', { value: 'public' }, '公共（无密钥，必须 PKCE）')
+            ]),
+
+            h('label', { for: 'client-redirect' }, '回调地址'),
+            h('input', {
+              id: 'client-redirect',
+              value: clientForm.redirectUri,
+              placeholder: 'https://example.com/callback，多个用英文逗号分隔',
+              onInput: (e) => { clientForm.redirectUri = e.target.value; }
+            }),
+
+            isPublic ? null : [
+              h('label', { key: 'secret-label', for: 'client-secret' }, '客户端密钥（留空自动生成 32 位）'),
+              h('input', {
+                key: 'secret-input',
+                id: 'client-secret',
+                value: clientForm.clientSecret,
+                placeholder: '留空则自动生成，创建后只显示一次',
+                onInput: (e) => { clientForm.clientSecret = e.target.value; }
+              })
+            ],
+
+            h('div', { style: 'display:flex; gap:12px; align-items:center; margin-top:22px;' }, [
+              h('button', { class: 'btn', onClick: createClient }, '创建'),
+              h('button', { class: 'btn ghost', type: 'button', onClick: () => { clientModal.open = false; } }, '取消')
+            ]),
+            msgLine(clientFormMsg.ok, clientFormMsg.text)
+          ])
+        ]);
+      }
+
+      function secretModalView() {
+        return h('div', {
+          id: 'secret-modal',
+          class: 'modal-mask' + (secretModal.open ? ' open' : ''),
+          onClick: (e) => { if (e.target === e.currentTarget) secretModal.open = false; }
+        }, [
+          h('div', { class: 'modal' }, [
+            h('h3', null, secretModal.rotated ? '新密钥已生成' : '应用已创建'),
+            h('p', { style: 'color:var(--muted);font-size:13px;margin-bottom:14px;' },
+              secretModal.rotated
+                ? '旧密钥立即失效，请把新密钥更新到应用配置中。'
+                : '请立即保存该密钥，关闭后无法再次查看。'),
+            h('label', { for: 'secret-client-id' }, '客户端 ID'),
+            h('input', { id: 'secret-client-id', value: secretModal.clientId, readonly: true }),
+            h('label', { for: 'secret-value' }, '客户端密钥'),
+            h('input', { id: 'secret-value', value: secretModal.secret, readonly: true,
+              onFocus: (e) => e.target.select() }),
+            h('div', { style: 'display:flex; gap:12px; margin-top:22px;' }, [
+              h('button', { class: 'btn', onClick: copySecret }, '复制密钥'),
+              h('button', { class: 'btn ghost', type: 'button', onClick: () => { secretModal.open = false; } }, '我已保存')
+            ])
+          ])
+        ]);
+      }
+
       function createModal() {
         return h('div', {
           class: 'modal-mask' + (modal.open ? ' open' : ''),
@@ -434,6 +675,7 @@
             h('div', { class: 'card' }, [
               navItem('users', '👤 用户管理'),
               navItem('plugins', '🧩 插件管理'),
+              navItem('clients', '🔑 OAuth 应用'),
               navItem('settings', '🛡️ 安全设置')
             ])
           ]),
@@ -442,8 +684,12 @@
               ? h('div', { class: 'card' }, [userTable()])
               : (tab.value === 'plugins'
                 ? h('div', { class: 'card' }, [pluginTable()])
-                : h('div', { class: 'card' }, [settingsPanel()])),
-            createModal()
+                : (tab.value === 'clients'
+                  ? h('div', { class: 'card' }, [clientTable()])
+                  : h('div', { class: 'card' }, [settingsPanel()]))),
+            createModal(),
+            clientCreateModal(),
+            secretModalView()
           ])
         ]);
       };

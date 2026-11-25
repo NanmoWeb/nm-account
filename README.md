@@ -54,7 +54,7 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 **插件与运营**
 
 - Java SPI + 独立 jar（`plugins/` 目录）装载，插件可单独打包、单独升级
-- 管理后台：用户管理（**所有列可勾选显示/隐藏**）、插件清单、站点安全配置
+- 管理后台：用户管理（**所有列可勾选显示/隐藏**）、插件清单、**OAuth 应用管理**、站点安全配置
 - Cloudflare Turnstile 人机验证以插件形式接入注册前置守卫
 
 ---
@@ -240,6 +240,10 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `POST` | `/oauth/authorize` | 确认页提交（`action=approve/deny`）；成功后 303 回跳带回 `code` |
 | `POST` | `/oauth/token` | `grant_type=authorization_code` 换取访问令牌 |
 | `GET` | `/oauth/userinfo` | `Authorization: Bearer <token>` 换取用户信息（含 `sub`） |
+| `GET` | `/api/admin/oauth-clients` | admin：应用列表 |
+| `POST` | `/api/admin/oauth-clients` | admin：新建应用（表单参数；密钥留空自动生成，明文仅返回一次） |
+| `POST` | `/api/admin/oauth-clients/{clientId}/secret` | admin：重置密钥（返回新明文） |
+| `DELETE` | `/api/admin/oauth-clients/{clientId}` | admin：删除应用（同时吊销其令牌与授权码） |
 | `GET` | `/.well-known/openid-configuration` | OIDC 发现文档（端点、算法、scope） |
 | `GET` | `/.well-known/jwks.json` | RS256 公钥集，供客户端验签 `id_token` |
 
@@ -357,7 +361,8 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 - **OIDC** 支持发现文档、JWKS 与 RS256 `id_token`；`scope` 可取 `openid profile email read`。
 - `userinfo` 返回 `sub / id / username / email / real_name`。
 - 无单点登出（SLO）协议；账号站登出不影响已签发的访问令牌。
-- 客户端需在 `oauth_client` 表登记，`client_secret` 以 BCrypt 存储（**不可逆，需保存明文备查**）。
+- 客户端可在**管理后台 → OAuth 应用**登记（也支持直接写 `oauth_client` 表），
+  `client_secret` 以 BCrypt 存储 —— 明文只在创建/重置时展示一次，务必当场保存。
 
 ---
 
