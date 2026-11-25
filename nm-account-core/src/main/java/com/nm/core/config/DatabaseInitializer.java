@@ -40,6 +40,9 @@ public class DatabaseInitializer implements SmartInitializingSingleton {
 
     private static final Logger log = LoggerFactory.getLogger(DatabaseInitializer.class);
 
+    /** 花名册性别口径迁移的一次性标记（存在即表示已执行）。 */
+    private static final String ROSTER_GENDER_MARKER = "migration.roster_gender_mapping_20261125";
+
     private final DataSource dataSource;
     private final Environment environment;
     private final SecretCipher secretCipher;
@@ -88,7 +91,10 @@ public class DatabaseInitializer implements SmartInitializingSingleton {
         // 4) 历史明文 secret 迁移为密文
         encryptPlaintextSecrets();
 
-        // 5) 校验已有密文能否解开（密钥文件丢失/更换时给出明确告警）
+        // 5) 花名册性别口径迁移（一次性）：01–50 女生 / 51–99 男生
+        migrateRosterGenderMapping();
+
+        // 6) 校验已有密文能否解开（密钥文件丢失/更换时给出明确告警）
         verifySecretsDecryptable();
     }
 
@@ -99,6 +105,36 @@ public class DatabaseInitializer implements SmartInitializingSingleton {
      * 此时旧密文无法恢复，必须由管理员重新填写；这里提前把问题喊出来，而不是等用户
      * 发现人机验证静默失效。</p>
      */
+    /**
+     * 一次性迁移：把花名册的男女人数调换，使 01–50 号段为女生、51–99 号段为男生。
+     *
+     * <p>号段划分（每班 01–50 / 51–99）与各号段的人数保持不变，只是把两个号段对应的性别对调，
+     * 因此男生人数随之变为原来第二段的规模（显著多于女生）。</p>
+     *
+     * <p>用 {@code nm_setting} 中的标记位保证只执行一次：PostgreSQL 的单条 UPDATE 中
+     * 右侧表达式按旧行求值，所以 {@code SET male = female, female = male} 即为交换。</p>
+     */
+    private void migrateRosterGenderMapping() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        try {
+            Integer done = jdbc.queryForObject(
+                    "SELECT count(*) FROM nm_setting WHERE setting_key = ?",
+                    Integer.class, ROSTER_GENDER_MARKER);
+            if (done != null && done > 0) {
+                return;
+            }
+            int updated = jdbc.update(
+                    "UPDATE nm_class_roster SET male_count = female_count, female_count = male_count");
+            jdbc.update("INSERT INTO nm_setting(setting_key, setting_value) VALUES (?,?) "
+                            + "ON CONFLICT (setting_key) DO NOTHING",
+                    ROSTER_GENDER_MARKER, "done");
+            log.info("[db] 花名册性别口径迁移完成：{} 个班级已交换男女人数"
+                    + "（01–50 女生 / 51–99 男生）", updated);
+        } catch (org.springframework.dao.DataAccessException ex) {
+            log.warn("[db] 花名册性别口径迁移跳过：{}", ex.getMessage());
+        }
+    }
+
     private void verifySecretsDecryptable() {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         List<java.util.Map<String, Object>> rows = jdbc.queryForList(

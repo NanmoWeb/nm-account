@@ -90,7 +90,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_nm_user_student_no
     ON nm_user(student_no) WHERE student_no IS NOT NULL;
 
 -- 班级花名册：用于校验学籍号末四位是否落在该班该性别的人数范围内
--- 男：序号 01 ~ male_count；女：序号 51 ~ 50 + female_count
+-- 号段固定：01–50 为女生（female_count 人）、51–99 为男生（male_count 人）
+-- 注：下面的种子值来自原始花名册（第一段人数写在 male_count 列），
+--     DatabaseInitializer 的一次性迁移会把两列交换成当前口径（标记位见该类常量）。
 CREATE TABLE IF NOT EXISTS nm_class_roster (
     grade_year   SMALLINT NOT NULL,   -- 级数（如 2026），借书证届数 = 级数 + 3
     class_no     SMALLINT NOT NULL,
