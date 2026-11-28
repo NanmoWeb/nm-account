@@ -35,7 +35,7 @@
       const visible = reactive(loadColumns());
 
       const modal = reactive({ open: false });
-      const createForm = reactive({ username: '', password: '', realName: '', role: 'user' });
+      const createForm = reactive({ username: '', password: '', realName: '', studentNo: '', role: 'user' });
       const createMsg = reactive({ text: '', ok: true });
       const deleting = reactive({ id: null, until: 0 });
 
@@ -126,6 +126,7 @@
         createForm.username = '';
         createForm.password = '';
         createForm.realName = '';
+        createForm.studentNo = '';
         createForm.role = 'user';
         createMsg.text = '';
         modal.open = true;
@@ -142,6 +143,12 @@
           createMsg.ok = false;
           return;
         }
+        const studentNo = createForm.studentNo.trim();
+        if (studentNo && !/^\d{8}$/.test(studentNo)) {
+          createMsg.text = '学号需为 8 位数字（届数+班级+序号）';
+          createMsg.ok = false;
+          return;
+        }
         const res = await fetch('/api/admin/users', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -149,6 +156,7 @@
             username: createForm.username,
             password: createForm.password,
             realName: createForm.realName,
+            studentNo: createForm.studentNo.trim(),
             role: createForm.role
           })
         });
@@ -621,16 +629,18 @@
             }, '✕'),
             h('h3', null, '创建账号'),
 
-            h('label', null, '用户名'),
+            h('label', { for: 'create-username' }, '用户名'),
             h('input', {
+              id: 'create-username',
               value: createForm.username,
               placeholder: '3-32 位字母/数字/下划线',
               onInput: (e) => { createForm.username = e.target.value; }
             }),
 
-            h('label', null, '设置密码'),
+            h('label', { for: 'create-password' }, '设置密码'),
             h('div', { class: 'pwd-row' }, [
               h('div', null, [h('input', {
+                id: 'create-password',
                 type: 'password',
                 value: createForm.password,
                 placeholder: '6-64 位，可点击右侧自动生成',
@@ -639,15 +649,25 @@
               h('button', { class: 'btn ghost', type: 'button', onClick: genPassword }, '🎲 随机生成')
             ]),
 
-            h('label', null, '真实姓名'),
+            h('label', { for: 'create-realname' }, '真实姓名'),
             h('input', {
+              id: 'create-realname',
               value: createForm.realName,
               placeholder: '真实姓名',
               onInput: (e) => { createForm.realName = e.target.value; }
             }),
 
-            h('label', null, '角色'),
+            h('label', { for: 'create-studentno' }, '学号（可选，8 位：届数+班级+序号）'),
+            h('input', {
+              id: 'create-studentno',
+              value: createForm.studentNo,
+              placeholder: '例如 20290101；与姓名一起做唯一性校验',
+              onInput: (e) => { createForm.studentNo = e.target.value; }
+            }),
+
+            h('label', { for: 'create-role' }, '角色'),
             h('select', {
+              id: 'create-role',
               value: createForm.role,
               onChange: (e) => { createForm.role = e.target.value; }
             }, [

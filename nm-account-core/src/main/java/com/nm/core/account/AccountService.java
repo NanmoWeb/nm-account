@@ -87,21 +87,45 @@ public class AccountService {
     }
 
     /** 管理员手动创建账号（不要求邮箱/证件号），密码 BCrypt 哈希存储，返回新用户 ID。 */
-    public long createUser(String username, String password, String realName, String role) {
+    /**
+     * 管理员手动创建账号。
+     *
+     * @param studentNo 学号（8 位：届数+班级+序号），可为 null/空（非学生账号）
+     */
+    public long createUser(String username, String password, String realName,
+                           String studentNo, String role) {
         org.springframework.jdbc.support.GeneratedKeyHolder keyHolder =
                 new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.update(con -> {
             java.sql.PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO nm_user(username, password_hash, real_name, role) VALUES (?,?,?,?)",
+                    "INSERT INTO nm_user(username, password_hash, real_name, student_no, role) "
+                            + "VALUES (?,?,?,?,?)",
                     new String[] {"id"});
             ps.setString(1, username);
             ps.setString(2, encoder.encode(password));
             ps.setString(3, realName);
-            ps.setString(4, role);
+            ps.setString(4, studentNo == null || studentNo.isBlank() ? null : studentNo.trim());
+            ps.setString(5, role);
             return ps;
         }, keyHolder);
         Number id = keyHolder.getKey();
         return id == null ? -1 : id.longValue();
+    }
+
+    /** 学号是否已被占用。 */
+    public boolean studentNoExists(String studentNo) {
+        return !jdbc.queryForList(
+                "SELECT 1 FROM nm_user WHERE student_no = ?", studentNo).isEmpty();
+    }
+
+    /** 「姓名 + 学号」组合是否已存在（同一学生的重复录入）。 */
+    public boolean identityExists(String realName, String studentNo) {
+        if (studentNo == null || studentNo.isBlank()) {
+            return false;
+        }
+        return !jdbc.queryForList(
+                "SELECT 1 FROM nm_user WHERE real_name = ? AND student_no = ?",
+                realName, studentNo).isEmpty();
     }
 
     public void deleteUser(long id) {

@@ -40,7 +40,13 @@ public class AdminController {
         return ResponseEntity.ok(accounts.listAccounts());
     }
 
-    public record CreateUserRequest(String username, String password, String realName, String role) {
+    /**
+     * 管理员创建账号请求。
+     *
+     * @param studentNo 可选：8 位学号（届数+班级+序号）；填了则参与唯一性校验
+     */
+    public record CreateUserRequest(String username, String password, String realName,
+                                    String studentNo, String role) {
     }
 
     /** 管理员手动创建账号（无需邮箱/证件号）。 */
@@ -54,6 +60,7 @@ public class AdminController {
         String username = req.username() == null ? "" : req.username().trim();
         String password = req.password();
         String realName = req.realName() == null ? "" : req.realName().trim();
+        String studentNo = req.studentNo() == null ? "" : req.studentNo().trim();
         String role = "admin".equals(req.role()) ? "admin" : "user";
 
         if (!username.matches("[A-Za-z0-9_]{3,32}")) {
@@ -68,13 +75,35 @@ public class AdminController {
         if (accounts.usernameExists(username)) {
             return ResponseEntity.status(409).body(Map.of("error", "用户名已存在"));
         }
+        // 学号：8 位（届数4 + 班级2 + 序号2），可选；填了才参与唯一性校验
+        if (!studentNo.isEmpty() && !studentNo.matches("\\d{8}")) {
+            return ResponseEntity.badRequest().body(Map.of("error", "学号需为 8 位数字（届数+班级+序号）"));
+        }
+        if (!studentNo.isEmpty()) {
+            if (accounts.identityExists(realName, studentNo)) {
+                return ResponseEntity.status(409).body(Map.of("error", "该姓名与学号已存在，不能重复创建"));
+            }
+            if (accounts.studentNoExists(studentNo)) {
+                return ResponseEntity.status(409).body(Map.of("error", "该学号已被其他姓名的账号占用"));
+            }
+        }
 
-        long id = accounts.createUser(username, password, realName, role);
-        return ResponseEntity.status(201).body(Map.of(
-                "id", id,
-                "username", username,
-                "role", role,
-                "message", "账号创建成功"));
+        long id;
+        try {
+            id = accounts.createUser(username, password, realName, studentNo, role);
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            // 并发兜底：用户名/学号唯一索引冲突
+            return ResponseEntity.status(409).body(Map.of("error", "用户名或学号已存在"));
+        }
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("id", id);
+        body.put("username", username);
+        body.put("role", role);
+        if (!studentNo.isEmpty()) {
+            body.put("studentNo", studentNo);
+        }
+        body.put("message", "账号创建成功");
+        return ResponseEntity.status(201).body(body);
     }
 
     @DeleteMapping("/users/{id}")
