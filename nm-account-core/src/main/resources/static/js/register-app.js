@@ -20,8 +20,7 @@
       let captcha = { provider: 'none', sitekey: '', capEndpoint: '' };
       let widgetId = null;   // Turnstile 组件句柄
       let capWidget = null;  // Cap 组件元素
-      let capFallbackBox = null;
-      let capWatchdog = null;
+      let capNotice = null;   // 环境不支持时的提示节点
       let capToken = '';
 
       const flash = (text, ok) => { msg.text = text; msg.ok = ok; msg.show = true; };
@@ -49,85 +48,31 @@
         widget.setAttribute('data-cap-api-endpoint', captcha.capEndpoint);
         widget.addEventListener('solve', (e) => {
           capToken = (e.detail && e.detail.token) || '';
+          hideCapNotice();
         });
         widget.addEventListener('reset', () => { capToken = ''; });
-        // 官方 widget 依赖 blob Worker + wasm/crypto.subtle：部分浏览器（精简版 Chromium、
-        // 企业策略限制、无头环境）会直接报错，此时自动降级为主线程求解，避免用户卡死。
-        widget.addEventListener('error', () => renderCapFallback());
+        // 刻意不做任何"降级求解"：无头浏览器、被剥离 worker/wasm 的自动化环境
+        // 不是我们的用户，给出明确提示即可，绝不提供绕过验证的通路。
+        widget.addEventListener('error', () => showCapUnsupported());
         captchaBox.value.appendChild(widget);
         capWidget = widget;
-        clearTimeout(capWatchdog);
-        capWatchdog = setTimeout(() => { if (!capToken) renderCapFallback(); }, 15000);
       }
 
-      /** 兜底：用本站自带内核在主线程做工作量证明（协议与后端完全一致） */
-      function renderCapFallback() {
-        if (capFallbackBox || capToken) return;
-        clearTimeout(capWatchdog);
-        if (capWidget && capWidget.parentNode) capWidget.parentNode.removeChild(capWidget);
-        capWidget = null;
-        if (!captchaBox.value) return;
-
-        const box = document.createElement('div');
-        box.style.cssText = 'display:flex; align-items:center; gap:10px; padding:10px 12px;'
-          + 'border:1px solid var(--border,#dfe3e8); border-radius:10px; font-size:13px;'
-          + 'color:var(--muted,#667085); min-width:240px;';
-        const dot = document.createElement('span');
-        dot.style.cssText = 'width:18px;height:18px;border-radius:50%;border:2px solid #c7ccd4;'
-          + 'border-top-color:#4b7bec; animation:capspin .8s linear infinite; flex:0 0 auto;';
-        const wrap = document.createElement('div');
-        wrap.style.cssText = 'flex:1;';
-        const label = document.createElement('div');
-        label.textContent = '正在验证，请稍候…';
-        const track = document.createElement('div');
-        track.style.cssText = 'height:4px;background:#edeff2;border-radius:2px;margin-top:6px;overflow:hidden;';
-        const bar = document.createElement('div');
-        bar.style.cssText = 'height:100%;width:0;background:#4b7bec;transition:width .2s;';
-        track.appendChild(bar);
-        wrap.appendChild(label);
-        wrap.appendChild(track);
-        box.appendChild(dot);
-        box.appendChild(wrap);
-
-        if (!document.getElementById('capspin-style')) {
-          const style = document.createElement('style');
-          style.id = 'capspin-style';
-          style.textContent = '@keyframes capspin{to{transform:rotate(360deg)}}';
-          document.head.appendChild(style);
-        }
-        captchaBox.value.appendChild(box);
-        capFallbackBox = box;
-
-        solveInFallback(label, bar, dot, box);
+      /** 环境不支持时的提示：只提示，不绕过 */
+      function showCapUnsupported() {
+        if (!captchaBox.value || capNotice) return;
+        const notice = document.createElement('div');
+        notice.style.cssText = 'margin-top:8px;font-size:12px;line-height:1.6;color:#b42318;'
+          + 'background:#fef3f2;border:1px solid #fecdca;border-radius:8px;padding:8px 10px;';
+        notice.textContent = '当前浏览器环境无法完成人机验证（可能禁用了 WebAssembly / Worker，'
+          + '或为无头、自动化浏览器）。请使用 Chrome、Edge、Firefox、Safari 等常规浏览器重试。';
+        captchaBox.value.appendChild(notice);
+        capNotice = notice;
       }
 
-      async function solveInFallback(label, bar, dot, box) {
-        try {
-          if (!window.NmCap) {
-            await new Promise((resolve, reject) => {
-              const script = document.createElement('script');
-              script.src = '/vendor/cap/nm-cap.js';
-              script.onload = resolve;
-              script.onerror = () => reject(new Error('内核加载失败'));
-              document.head.appendChild(script);
-            });
-          }
-          const result = await window.NmCap.solve(captcha.capEndpoint, (p) => {
-            bar.style.width = p + '%';
-            label.textContent = p < 100 ? '正在验证… ' + p + '%' : '验证通过';
-          });
-          capToken = result.token;
-          bar.style.width = '100%';
-          label.textContent = '✓ 已验证你是真人';
-          label.style.color = '#12b76a';
-          if (dot) { dot.style.animation = 'none'; dot.style.borderColor = '#12b76a'; }
-        } catch (err) {
-          label.textContent = '验证失败：' + (err && err.message ? err.message : '未知错误') + '，点击重试';
-          label.style.color = '#f04438';
-          if (dot) dot.style.display = 'none';
-          if (box) box.style.cursor = 'pointer';
-          if (box) box.onclick = () => { box.remove(); capFallbackBox = null; renderCapFallback(); };
-        }
+      function hideCapNotice() {
+        if (capNotice && capNotice.parentNode) capNotice.parentNode.removeChild(capNotice);
+        capNotice = null;
       }
 
       function resetCaptcha() {
@@ -135,15 +80,9 @@
           window.turnstile.reset(widgetId);
         } else if (captcha.provider === 'cap') {
           capToken = '';
-          clearTimeout(capWatchdog);
+          hideCapNotice();
           if (capWidget && typeof capWidget.reset === 'function') {
             try { capWidget.reset(); } catch (e) { /* 忽略组件内部状态异常 */ }
-          }
-          if (capFallbackBox) {
-            // 令牌一次性使用：失败后重新走一遍求解
-            capFallbackBox.remove();
-            capFallbackBox = null;
-            renderCapFallback();
           }
         }
       }

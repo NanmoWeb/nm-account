@@ -28,7 +28,7 @@
       const settings = reactive({
         provider: 'none',           // turnstile | cap | none
         sitekey: '', secret: '', secretUnreadable: false,
-        capEndpoint: '', capSecret: '', capSecretUnreadable: false,
+        capEndpoint: '', capSecret: '', capSecretUnreadable: false, capDifficulty: 3,
         maxFailures: 5, lockMinutes: 15, windowMinutes: 15
       });
       const settingsMsg = reactive({ ts: '', rl: '' });
@@ -123,6 +123,7 @@
         const capSecret = data['captcha.cap.secret'] || '';
         settings.capSecretUnreadable = capSecret === '!decrypt-failed!';
         settings.capSecret = settings.capSecretUnreadable ? '' : capSecret;
+        settings.capDifficulty = Number(data['captcha.cap.difficulty'] || 3);
         settings.maxFailures = Number(data['security.login.max-failures'] || 5);
         settings.lockMinutes = Number(data['security.login.lock-minutes'] || 15);
         settings.windowMinutes = Number(data['security.login.window-minutes'] || 15);
@@ -226,7 +227,12 @@
           if (endpoint && !settings.capSecret.trim()) {
             return flashSettings('ts', '外部 Cap 服务需要填写密钥；若用内置模式请清空服务地址', false);
           }
+          const difficulty = Number(settings.capDifficulty);
+          if (!Number.isInteger(difficulty) || difficulty < 1 || difficulty > 6) {
+            return flashSettings('ts', '难度需为 1–6 的整数', false);
+          }
           payload['captcha.cap.endpoint'] = endpoint ? (endpoint.endsWith('/') ? endpoint : endpoint + '/') : '';
+          payload['captcha.cap.difficulty'] = String(difficulty);
           if (settings.capSecret.trim()) {
             payload['captcha.cap.secret'] = settings.capSecret.trim();
           }
@@ -464,8 +470,9 @@
         return h('div', [
           h('h3', { style: 'margin-bottom:6px;' }, '人机验证'),
           h('p', { style: 'color:var(--muted);font-size:13px;margin-bottom:18px;' },
-            '注册页的人机验证支持两种提供方：Cloudflare Turnstile，或自托管的 Cap（仅使用其核心库）。'
-            + '选择「关闭」或留空密钥即不启用验证。'),
+            '注册页的人机验证支持两种提供方：Cloudflare Turnstile，或内置 Cap（仅内联核心库，无需部署 Cap 服务端）。'
+            + '选择「关闭」即不启用验证。内置 Cap 刻意不支持无头/自动化环境：无法运行 Worker 或 WebAssembly 的浏览器'
+            + '只会收到提示，不会放行。'),
 
           h('label', { for: 'captcha-provider' }, '提供方'),
           h('select', {
@@ -512,6 +519,24 @@
               '内置模式：页面只加载 Cap 的核心库（含 wasm PoW），挑战签发、兑换与令牌校验全部由本站完成，'
               + '不需部署 Cap 服务端，也不需要 siteverify 外呼；挑战 10 分钟失效，令牌 20 分钟有效且只能使用一次。'
               + '填写外部地址则改走该地址的 Cap 实例校验（受 CSP 限制，跨域地址会被浏览器拦截）。'),
+            h('label', { key: 'lbl-cap-difficulty' }, '验证难度'),
+            h('select', {
+              key: 'in-cap-difficulty',
+              id: 'cap-difficulty',
+              value: String(settings.capDifficulty),
+              style: 'margin-bottom:6px;',
+              onChange: (e) => { settings.capDifficulty = Number(e.target.value); }
+            }, [
+              h('option', { value: '1' }, '1 · 极轻（约 16 次哈希/题，仅演示用）'),
+              h('option', { value: '2' }, '2 · 轻（约 256 次/题）'),
+              h('option', { value: '3' }, '3 · 标准（默认，约 4 千次/题）'),
+              h('option', { value: '4' }, '4 · 较难（约 6.5 万次/题，低端机略慢）'),
+              h('option', { value: '5' }, '5 · 困难（约 100 万次/题，谨慎使用）'),
+              h('option', { value: '6' }, '6 · 极难（约 1600 万次/题，可能触发超时）')
+            ]),
+            h('p', { key: 'hint-cap-difficulty', style: 'color:var(--muted);font-size:12px;margin:0 0 16px;' },
+              '难度 d 表示目标前缀有 d 个十六进制位：平均需要 16^d 次 SHA-256 才能解出一题，'
+              + '页面一次下发 50 题。数值越大越抗刷，但老设备点名时间越长（浏览器内实现，不占服务器 CPU）。'),
             h('label', { key: 'lbl-cap-secret' }, 'Cap 密钥（仅外部模式需要，内置模式留空即可）'),
             h('input', {
               key: 'in-cap-secret',
