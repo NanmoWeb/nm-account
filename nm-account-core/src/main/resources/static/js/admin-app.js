@@ -216,16 +216,17 @@
           }
         } else if (settings.provider === 'cap') {
           const endpoint = settings.capEndpoint.trim();
-          if (!/^https?:\/\//.test(endpoint)) {
-            return flashSettings('ts', 'Cap 服务地址需以 http:// 或 https:// 开头', false);
+          // 留空 = 内置模式（本站自己签发挑战、自己校验令牌），无需任何外部服务
+          if (endpoint && !/^(https?:\/\/|\/)/.test(endpoint)) {
+            return flashSettings('ts', 'Cap 服务地址需为 http(s):// 或 / 开头的同源路径；留空即使用内置挑战', false);
           }
-          if (settings.capSecretUnreadable && !settings.capSecret.trim()) {
+          if (endpoint && settings.capSecretUnreadable && !settings.capSecret.trim()) {
             return flashSettings('ts', '原 Cap 密钥无法解密，请重新填写后再保存', false);
           }
-          if (!settings.capSecretUnreadable && !settings.capSecret.trim()) {
-            return flashSettings('ts', '请填写 Cap 密钥', false);
+          if (endpoint && !settings.capSecret.trim()) {
+            return flashSettings('ts', '外部 Cap 服务需要填写密钥；若用内置模式请清空服务地址', false);
           }
-          payload['captcha.cap.endpoint'] = endpoint.endsWith('/') ? endpoint : endpoint + '/';
+          payload['captcha.cap.endpoint'] = endpoint ? (endpoint.endsWith('/') ? endpoint : endpoint + '/') : '';
           if (settings.capSecret.trim()) {
             payload['captcha.cap.secret'] = settings.capSecret.trim();
           }
@@ -499,23 +500,24 @@
           ] : null,
 
           settings.provider === 'cap' ? [
-            h('label', { key: 'lbl-cap-endpoint' }, 'Cap 服务地址（须与本站同源，建议走反向代理）'),
+            h('label', { key: 'lbl-cap-endpoint' }, 'Cap 服务地址（留空即使用本站内置挑战，推荐）'),
             h('input', {
               key: 'in-cap-endpoint',
               value: settings.capEndpoint,
-              placeholder: '例如 /cap/AbCd1234/ 或 https://user.example.com/cap/AbCd1234/',
+              placeholder: '留空 = 内置模式；如需接入外部 Cap 实例可填 /cap/AbCd1234/',
               style: 'margin-bottom:6px;',
               onInput: (e) => { settings.capEndpoint = e.target.value; }
             }),
             h('p', { key: 'hint-cap', style: 'color:var(--muted);font-size:12px;margin:0 0 16px;' },
-              '页面只加载自托管的 Cap 核心库（含 wasm），挑战签发/兑换与 siteverify 由该地址提供；'
-              + '受 CSP 限制，跨域地址会被浏览器拦截。'),
-            h('label', { key: 'lbl-cap-secret' }, 'Cap 密钥（仅服务端校验，绝不下发前端）'),
+              '内置模式：页面只加载 Cap 的核心库（含 wasm PoW），挑战签发、兑换与令牌校验全部由本站完成，'
+              + '不需部署 Cap 服务端，也不需要 siteverify 外呼；挑战 10 分钟失效，令牌 20 分钟有效且只能使用一次。'
+              + '填写外部地址则改走该地址的 Cap 实例校验（受 CSP 限制，跨域地址会被浏览器拦截）。'),
+            h('label', { key: 'lbl-cap-secret' }, 'Cap 密钥（仅外部模式需要，内置模式留空即可）'),
             h('input', {
               key: 'in-cap-secret',
               type: 'password',
               value: settings.capSecret,
-              placeholder: settings.capSecretUnreadable ? '原密钥无法解密，请重新填写' : '填写 Cap 服务端的密钥',
+              placeholder: settings.capSecretUnreadable ? '原密钥无法解密，请重新填写' : '内置模式无需填写',
               style: 'margin-bottom:20px;',
               onInput: (e) => { settings.capSecret = e.target.value; }
             })
