@@ -54,7 +54,8 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 **插件与运营**
 
 - Java SPI + 独立 jar（`plugins/` 目录）装载，插件可单独打包、单独升级
-- 管理后台：用户管理（**所有列可勾选显示/隐藏**，创建账号可填学号）、插件清单、**OAuth 应用管理**、站点安全配置
+- 管理后台：用户管理（**所有列可勾选显示/隐藏**，创建账号可填学号）、插件清单、**OAuth 应用管理**、
+  **人机验证配置**（Turnstile / Cap 可切换）、登录失败限流
 - Cloudflare Turnstile 人机验证以插件形式接入注册前置守卫
 
 ---
@@ -75,8 +76,8 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 └───────┬──────────────────────────────────────────────┘
         │ 统一契约 com.nm.plugin.api（编译期 provided）
 ┌───────▼───────┬───────────────┬──────────────────────┐
-│ oauth-server  │ register      │ turnstile            │
-│ /oauth/**     │ 注册实现       │ 注册前置守卫          │
+│ oauth-server  │ register      │ captcha              │
+│ /oauth/**     │ 注册实现       │ 注册前置守卫(人机验证) │
 └───────────────┴───────────────┴──────────────────────┘
         │
 ┌───────▼──────────────────────────────────────────────┐
@@ -98,8 +99,8 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 | `nm-account-plugin-api` | 纯契约层：`Plugin` 生命周期、`PluginContext` 门面、`RegistrationHandler` / `RegistrationGuard` 扩展点、`SecretCipher` | 任何业务实现 |
 | `nm-account-core` | 账户与会话、管理员接口、插件装载与路由汇总、静态页面、建表与初始化 | OAuth 协议、注册业务、人机验证 |
 | `nm-account-plugin-oauth` | OAuth 2.0 授权码流程、PKCE、OIDC（发现文档 / JWKS / id_token）与授权确认页，自持 `oauth_*` 表 | 用户凭据存储（复用核心 `nm_user` 与会话） |
-| `nm-account-plugin-register` | `RegistrationHandler` 实现：借书证号校验、查重、落库 | 人机验证（由守卫插件负责） |
-| `nm-account-plugin-turnstile` | `RegistrationGuard` 实现：调用 Cloudflare siteverify 校验 token | 账号创建 |
+| `nm-account-plugin-register` | `RegistrationHandler` 实现：学籍号（后六位）/ 借书证号校验、派生学号、查重、落库 | 人机验证（由守卫插件负责） |
+| `nm-account-plugin-captcha` | `RegistrationGuard` 实现：**人机验证**（Turnstile / Cap 双提供商，按 `captcha.provider` 切换） | 账号创建 |
 
 依赖方向：`core → plugin-api ← 各插件`；插件之间零依赖。
 
@@ -251,7 +252,8 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` | `/api/turnstile/sitekey` | 返回 `{enabled, sitekey}`，供注册页渲染组件；secret 永不下发 |
+| `GET` | `/api/captcha/config` | 返回 `{enabled, provider, sitekey?, capEndpoint?}`，供注册页渲染组件；secret 永不下发 |
+| `GET` | `/api/turnstile/sitekey` | 1.x 兼容接口（仅 Turnstile 提供商有效；新页面已改用上面这个） |
 
 ### 页面
 
@@ -270,9 +272,9 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 
 `POST /api/register` 的执行顺序：
 
-1. **守卫链**（`RegistrationGuard`，按插件注册顺序）：`turnstile` 校验人机验证 token；
-   未配置 sitekey/secret 时自动放行。
-2. **注册实现**（`RegistrationHandler`，`register` 插件 v1.3.0）：
+1. **守卫链**（`RegistrationGuard`，按插件注册顺序）：`captcha` 校验人机验证 token
+   （提供商可配为 Turnstile 或 Cap）；未配置密钥时自动放行。
+2. **注册实现**（`RegistrationHandler`，`register` 插件 v1.8.0）：
    - 用户名 3–32 位 `[A-Za-z0-9_]`，真实姓名 1–32 字符；
    - 证件二选一：**学籍号** 或 **借书证号**（见下）；
    - 证件号与用户名均做查重，命中即拒绝（并发下由唯一索引兜底，捕获 `DuplicateKeyException`）。

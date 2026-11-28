@@ -561,3 +561,36 @@ CSP 保持严格。若以后要写模板，必须改成构建期预编译，不�
 curl -s -H "Host: user.nmkangaroo.top" http://127.0.0.1:6666/js/admin-app.js | grep -c 关键词
 curl -s https://user.nmkangaroo.top/js/admin-app.js | grep -c 关键词
 ```
+
+## 二十七、人机验证（Turnstile / Cap）
+
+插件 `captcha`（原 `turnstile`，v2.0.0）负责注册页的人机验证，提供商在管理后台「安全设置 → 人机验证」切换。
+
+**配置键（`nm_setting`）**
+
+| 键 | 说明 |
+|---|---|
+| `captcha.provider` | `turnstile` / `cap` / `none` |
+| `captcha.turnstile.sitekey` | Turnstile 公开 sitekey（下发前端） |
+| `captcha.turnstile.secret` | Turnstile 密钥（加密存储，仅服务端校验） |
+| `captcha.cap.endpoint` | Cap 服务地址，如 `/cap/AbCd1234/` |
+| `captcha.cap.secret` | Cap 密钥（加密存储） |
+
+`.secret` 结尾的键由 `SecretCipher` 自动加密存储，接口返回时解密（解密失败返回哨兵值）。
+
+**1.x 兼容**：旧键 `turnstile.sitekey` / `turnstile.secret` 仍可读。若未配置
+`captcha.provider`，旧键齐全时自动按 Turnstile 启用；管理后台保存一次即写入新键。
+
+**Cap 部署要求（只引核心库，无需完整后端）**
+
+- 前端只加载自托管的核心库：`static/vendor/cap/cap-widget.js` + `cap_wasm_bg.wasm` + `hashwx.wasm`
+  （通过 `window.CAP_CUSTOM_WASM_URL` / `CAP_CUSTOM_HASHWX_URL` 指向本地文件）；
+- 挑战签发/兑换（`/challenge`、`/redeem`）与 `siteverify` 由**外部 Cap 实例**提供，
+  本仓库不实现这套后端；
+- 该实例必须**与站点同源**（建议 nginx 反代到 `/cap/<siteKey>/`），因为 CSP 是
+  `connect-src 'self'`，跨域会被浏览器拦截；
+- `script-src` 增加了 `'wasm-unsafe-eval'`（Cap 的核心库用 WebAssembly 做工作量证明，
+  只放开 wasm 编译，不等于放开 `eval`）。
+
+**排查**：`GET /api/captcha/config` 应返回 `{"enabled":true,"provider":"cap","capEndpoint":"..."}`；
+浏览器控制台若报 CSP，先确认地址是否同源。

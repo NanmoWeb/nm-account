@@ -16,35 +16,94 @@
       const msg = reactive({ show: false, ok: false, text: '' });
       const captchaReady = ref(false);
       const captchaBox = ref(null);
-      let sitekey = '';
-      let widgetId = null;
+      // 人机验证：provider = turnstile | cap | none
+      let captcha = { provider: 'none', sitekey: '', capEndpoint: '' };
+      let widgetId = null;   // Turnstile 组件句柄
+      let capWidget = null;  // Cap 组件元素
+      let capToken = '';
 
       const flash = (text, ok) => { msg.text = text; msg.ok = ok; msg.show = true; };
       const hide = () => { msg.show = false; };
 
-      function renderWidget() {
-        if (!window.turnstile || !sitekey || !captchaBox.value || widgetId !== null) return;
-        widgetId = window.turnstile.render(captchaBox.value, { sitekey: sitekey });
+      /* ---- 人机验证：按后台选择的提供商渲染组件 ---- */
+
+      function loadScript(src, onload) {
+        const script = document.createElement('script');
+        script.src = src;
+        script.async = true;
+        script.defer = true;
+        script.onload = onload;
+        document.head.appendChild(script);
+      }
+
+      function renderTurnstile() {
+        if (!window.turnstile || !captcha.sitekey || !captchaBox.value || widgetId !== null) return;
+        widgetId = window.turnstile.render(captchaBox.value, { sitekey: captcha.sitekey });
+      }
+
+      function renderCap() {
+        if (!captcha.capEndpoint || !captchaBox.value || capWidget) return;
+        const widget = document.createElement('cap-widget');
+        widget.setAttribute('data-cap-api-endpoint', captcha.capEndpoint);
+        widget.addEventListener('solve', (e) => {
+          capToken = (e.detail && e.detail.token) || '';
+        });
+        widget.addEventListener('reset', () => { capToken = ''; });
+        captchaBox.value.appendChild(widget);
+        capWidget = widget;
+      }
+
+      function resetCaptcha() {
+        if (captcha.provider === 'turnstile' && window.turnstile && widgetId !== null) {
+          window.turnstile.reset(widgetId);
+        } else if (captcha.provider === 'cap') {
+          capToken = '';
+          if (capWidget && typeof capWidget.reset === 'function') {
+            try { capWidget.reset(); } catch (e) { /* 忽略组件内部状态异常 */ }
+          }
+        }
+      }
+
+      function currentToken() {
+        if (captcha.provider === 'turnstile') {
+          return window.turnstile ? window.turnstile.getResponse(widgetId) : '';
+        }
+        if (captcha.provider === 'cap') {
+          return capToken;
+        }
+        return '';
       }
 
       onMounted(async () => {
         try {
-          const res = await fetch('/api/turnstile/sitekey');
+          const res = await fetch('/api/captcha/config');
           const cfg = await res.json();
-          if (!cfg.enabled || !cfg.sitekey) return;
-          sitekey = cfg.sitekey;
+          if (!cfg.enabled || !cfg.provider || cfg.provider === 'none') return;
+          captcha = {
+            provider: cfg.provider,
+            sitekey: cfg.sitekey || '',
+            capEndpoint: cfg.capEndpoint || ''
+          };
           captchaReady.value = true;
           await nextTick();
-          if (window.turnstile) {
-            renderWidget();
-            return;
+          if (captcha.provider === 'turnstile') {
+            if (window.turnstile) {
+              renderTurnstile();
+            } else {
+              loadScript('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
+                renderTurnstile);
+            }
+          } else if (captcha.provider === 'cap') {
+            // 只使用 Cap 的核心库（自托管 widget + wasm），不依赖其完整后端；
+            // 挑战签发/兑换由管理员配置的 Cap API 端点负责。
+            window.CAP_CUSTOM_WASM_URL = '/vendor/cap/cap_wasm_bg.wasm';
+            window.CAP_CUSTOM_HASHWX_URL = '/vendor/cap/hashwx.wasm';
+            if (window.customElements && window.customElements.get('cap-widget')) {
+              renderCap();
+            } else {
+              loadScript('/vendor/cap/cap-widget.js', renderCap);
+            }
           }
-          const script = document.createElement('script');
-          script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-          script.async = true;
-          script.defer = true;
-          script.onload = renderWidget;
-          document.head.appendChild(script);
         } catch (e) { /* 未配置或网络异常：保持不启用 */ }
       });
 
@@ -67,7 +126,7 @@
 
         let turnstileToken = '';
         if (captchaReady.value) {
-          turnstileToken = window.turnstile ? window.turnstile.getResponse(widgetId) : '';
+          turnstileToken = currentToken();
           if (!turnstileToken) return flash('请完成人机验证', false);
         }
 
@@ -88,8 +147,8 @@
         flash(data.message || '注册失败', !!data.success);
         if (data.success) {
           setTimeout(() => { location.href = '/login.html'; }, 1500);
-        } else if (captchaReady.value && window.turnstile) {
-          window.turnstile.reset(widgetId);
+        } else if (captchaReady.value) {
+          resetCaptcha();
         }
       }
 

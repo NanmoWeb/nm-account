@@ -26,7 +26,9 @@
       const userMsg = ref('');
 
       const settings = reactive({
+        provider: 'none',           // turnstile | cap | none
         sitekey: '', secret: '', secretUnreadable: false,
+        capEndpoint: '', capSecret: '', capSecretUnreadable: false,
         maxFailures: 5, lockMinutes: 15, windowMinutes: 15
       });
       const settingsMsg = reactive({ ts: '', rl: '' });
@@ -107,10 +109,20 @@
         const res = await fetch('/api/admin/settings');
         if (!res.ok) return;
         const data = await res.json();
-        settings.sitekey = data['turnstile.sitekey'] || '';
-        const secret = data['turnstile.secret'] || '';
+        // 新键优先，旧键（turnstile.*）兜底，便于 1.x 升级
+        const provider = data['captcha.provider']
+          || ((data['turnstile.sitekey'] || '') ? 'turnstile' : 'none');
+        settings.provider = ['turnstile', 'cap'].includes(provider) ? provider : 'none';
+
+        settings.sitekey = data['captcha.turnstile.sitekey'] ?? data['turnstile.sitekey'] ?? '';
+        const secret = data['captcha.turnstile.secret'] ?? data['turnstile.secret'] ?? '';
         settings.secretUnreadable = secret === '!decrypt-failed!';
         settings.secret = settings.secretUnreadable ? '' : secret;
+
+        settings.capEndpoint = data['captcha.cap.endpoint'] || '';
+        const capSecret = data['captcha.cap.secret'] || '';
+        settings.capSecretUnreadable = capSecret === '!decrypt-failed!';
+        settings.capSecret = settings.capSecretUnreadable ? '' : capSecret;
         settings.maxFailures = Number(data['security.login.max-failures'] || 5);
         settings.lockMinutes = Number(data['security.login.lock-minutes'] || 15);
         settings.windowMinutes = Number(data['security.login.window-minutes'] || 15);
@@ -185,15 +197,40 @@
         if (res.ok) loadUsers();
       }
 
-      async function saveTurnstile() {
-        if (settings.secretUnreadable && !settings.secret.trim()) {
-          flashSettings('ts', '原 Secret key 无法解密，请输入新的 Secret key 后再保存', false);
-          return;
+      async function saveCaptcha() {
+        const payload = { 'captcha.provider': settings.provider };
+
+        if (settings.provider === 'turnstile') {
+          if (!settings.sitekey.trim()) {
+            return flashSettings('ts', '请填写 Site key（留空即关闭验证请选「关闭」）', false);
+          }
+          if (settings.secretUnreadable && !settings.secret.trim()) {
+            return flashSettings('ts', '原 Secret key 无法解密，请输入新的 Secret key 后再保存', false);
+          }
+          if (!settings.secretUnreadable && !settings.secret.trim()) {
+            return flashSettings('ts', '请填写 Secret key', false);
+          }
+          payload['captcha.turnstile.sitekey'] = settings.sitekey.trim();
+          if (settings.secret.trim()) {
+            payload['captcha.turnstile.secret'] = settings.secret.trim();
+          }
+        } else if (settings.provider === 'cap') {
+          const endpoint = settings.capEndpoint.trim();
+          if (!/^https?:\/\//.test(endpoint)) {
+            return flashSettings('ts', 'Cap 服务地址需以 http:// 或 https:// 开头', false);
+          }
+          if (settings.capSecretUnreadable && !settings.capSecret.trim()) {
+            return flashSettings('ts', '原 Cap 密钥无法解密，请重新填写后再保存', false);
+          }
+          if (!settings.capSecretUnreadable && !settings.capSecret.trim()) {
+            return flashSettings('ts', '请填写 Cap 密钥', false);
+          }
+          payload['captcha.cap.endpoint'] = endpoint.endsWith('/') ? endpoint : endpoint + '/';
+          if (settings.capSecret.trim()) {
+            payload['captcha.cap.secret'] = settings.capSecret.trim();
+          }
         }
-        const payload = { 'turnstile.sitekey': settings.sitekey.trim() };
-        if (!(settings.secretUnreadable && !settings.secret.trim())) {
-          payload['turnstile.secret'] = settings.secret.trim();
-        }
+
         const res = await fetch('/api/admin/settings', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -424,29 +461,68 @@
 
       function settingsPanel() {
         return h('div', [
-          h('h3', { style: 'margin-bottom:6px;' }, 'Cloudflare Turnstile 人机验证'),
+          h('h3', { style: 'margin-bottom:6px;' }, '人机验证'),
           h('p', { style: 'color:var(--muted);font-size:13px;margin-bottom:18px;' },
-            '在 Cloudflare 控制台创建 Turnstile 站点后，将 Site key 与 Secret key 填入下方保存。两项均填写后注册页将显示人机验证；留空即关闭验证。'),
+            '注册页的人机验证支持两种提供方：Cloudflare Turnstile，或自托管的 Cap（仅使用其核心库）。'
+            + '选择「关闭」或留空密钥即不启用验证。'),
 
-          h('label', null, 'Site key（公开，用于前端渲染组件）'),
-          h('input', {
-            value: settings.sitekey,
-            placeholder: '例如 0x4AAAAAAAB...',
-            style: 'margin-bottom:16px;',
-            onInput: (e) => { settings.sitekey = e.target.value; }
-          }),
+          h('label', { for: 'captcha-provider' }, '提供方'),
+          h('select', {
+            id: 'captcha-provider',
+            value: settings.provider,
+            style: 'margin-bottom:18px;',
+            onChange: (e) => { settings.provider = e.target.value; flashSettings('ts', '', false); }
+          }, [
+            h('option', { value: 'none' }, '关闭'),
+            h('option', { value: 'turnstile' }, 'Cloudflare Turnstile'),
+            h('option', { value: 'cap' }, 'Cap（自托管）')
+          ]),
 
-          h('label', null, 'Secret key（仅服务端校验，绝不下发前端）'),
-          h('input', {
-            type: 'password',
-            value: settings.secret,
-            placeholder: settings.secretUnreadable ? '原密钥无法解密，请重新填写' : '例如 0x4AAAAAAAB...',
-            style: 'margin-bottom:20px;',
-            onInput: (e) => { settings.secret = e.target.value; }
-          }),
+          settings.provider === 'turnstile' ? [
+            h('label', { key: 'lbl-sitekey' }, 'Site key（公开，用于前端渲染组件）'),
+            h('input', {
+              key: 'in-sitekey',
+              value: settings.sitekey,
+              placeholder: '例如 0x4AAAAAAAB...',
+              style: 'margin-bottom:16px;',
+              onInput: (e) => { settings.sitekey = e.target.value; }
+            }),
+            h('label', { key: 'lbl-secret' }, 'Secret key（仅服务端校验，绝不下发前端）'),
+            h('input', {
+              key: 'in-secret',
+              type: 'password',
+              value: settings.secret,
+              placeholder: settings.secretUnreadable ? '原密钥无法解密，请重新填写' : '例如 0x4AAAAAAAB...',
+              style: 'margin-bottom:20px;',
+              onInput: (e) => { settings.secret = e.target.value; }
+            })
+          ] : null,
+
+          settings.provider === 'cap' ? [
+            h('label', { key: 'lbl-cap-endpoint' }, 'Cap 服务地址（须与本站同源，建议走反向代理）'),
+            h('input', {
+              key: 'in-cap-endpoint',
+              value: settings.capEndpoint,
+              placeholder: '例如 /cap/AbCd1234/ 或 https://user.example.com/cap/AbCd1234/',
+              style: 'margin-bottom:6px;',
+              onInput: (e) => { settings.capEndpoint = e.target.value; }
+            }),
+            h('p', { key: 'hint-cap', style: 'color:var(--muted);font-size:12px;margin:0 0 16px;' },
+              '页面只加载自托管的 Cap 核心库（含 wasm），挑战签发/兑换与 siteverify 由该地址提供；'
+              + '受 CSP 限制，跨域地址会被浏览器拦截。'),
+            h('label', { key: 'lbl-cap-secret' }, 'Cap 密钥（仅服务端校验，绝不下发前端）'),
+            h('input', {
+              key: 'in-cap-secret',
+              type: 'password',
+              value: settings.capSecret,
+              placeholder: settings.capSecretUnreadable ? '原密钥无法解密，请重新填写' : '填写 Cap 服务端的密钥',
+              style: 'margin-bottom:20px;',
+              onInput: (e) => { settings.capSecret = e.target.value; }
+            })
+          ] : null,
 
           h('div', { style: 'display:flex; gap:12px; align-items:center;' }, [
-            h('button', { class: 'btn', onClick: saveTurnstile }, '保存配置'),
+            h('button', { class: 'btn', onClick: saveCaptcha }, '保存配置'),
             h('div', { style: 'flex:1; margin:0;' }, [msgLine(settingsMsgOk.ts, settingsMsg.ts)])
           ]),
 
