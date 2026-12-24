@@ -43,7 +43,11 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
             "worker-src 'self' blob:",
             "child-src 'self' blob:",
             "frame-src https://challenges.cloudflare.com",
-            "form-action 'self'",
+            // OAuth 授权确认页是普通表单 POST，确认后 303 到客户端登记的回调地址（跨域）。
+            // 浏览器会对 form-action 校验每一跳重定向，只写 'self' 会把回调直接拦掉，
+            // 表现就是点「继续」后仍停在授权页。回调地址本身已按 oauth_client 登记校验，
+            // 这里放行 https（线上）与本地调试用的 localhost / 127.0.0.1。
+            "form-action 'self' https: http://localhost:* http://127.0.0.1:*",
             "frame-ancestors 'none'");
 
     @Override
