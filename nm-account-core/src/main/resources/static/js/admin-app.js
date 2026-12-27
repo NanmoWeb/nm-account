@@ -493,7 +493,8 @@
               h('td', null, p.id),
               h('td', null, p.name),
               h('td', null, p.version),
-              h('td', null, [h('span', { class: 'badge ok' }, '运行中')])
+              h('td', null, [h('span', { class: 'badge ' + (p.status === 'failed' ? 'err' : 'ok') },
+                p.status === 'failed' ? '加载失败' : '运行中')])
             ])))
           ]),
           h('p', { style: 'color:var(--muted);font-size:13px;margin-top:14px;' },

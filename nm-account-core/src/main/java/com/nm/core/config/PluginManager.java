@@ -5,10 +5,13 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -58,6 +61,11 @@ public class PluginManager {
     private final List<RouteDef> routes = new ArrayList<>();
     private final Map<Class<?>, Object> extensions = new java.util.concurrent.ConcurrentHashMap<>();
     private final List<RegistrationGuard> guards = new CopyOnWriteArrayList<>();
+    private final List<FailedPlugin> failures = new ArrayList<>();
+
+    /** 初始化失败、已被跳过的插件：不出现在已加载列表，但会在 /api/plugins 标记为失败。 */
+    public record FailedPlugin(String id, String name, String version, String error) {
+    }
 
     private final DataSource dataSource;
     private final Environment environment;
@@ -108,29 +116,82 @@ public class PluginManager {
         }
         URLClassLoader classLoader = URLClassLoader.newInstance(
                 urls.toArray(new URL[0]), Thread.currentThread().getContextClassLoader());
+        int count = initAll(ServiceLoader.load(Plugin.class, classLoader), loadedIds, "dir:" + dir);
+        return count;
+    }
+
+    /** 从当前 classpath 加载插件（开发模式兜底）。 */
+    private void loadFromClasspath(Set<String> loadedIds) {
+        initAll(ServiceLoader.load(Plugin.class), loadedIds, "classpath");
+    }
+
+    /** 逐个实例化并初始化插件；单个插件损坏只跳过它，不中断其余插件的装载。 */
+    private int initAll(ServiceLoader<Plugin> loader, Set<String> loadedIds, String source) {
         int count = 0;
-        for (Plugin plugin : ServiceLoader.load(Plugin.class, classLoader)) {
+        Iterator<Plugin> it = loader.iterator();
+        while (true) {
+            Plugin plugin;
+            try {
+                if (!it.hasNext()) {
+                    break;
+                }
+                plugin = it.next();
+            } catch (ServiceConfigurationError e) {
+                log.error("[plugin] 跳过无法实例化的插件（{}）: {}", source, e.getMessage());
+                break; // ServiceLoader 迭代器内部状态已不可信，不再继续
+            }
             if (loadedIds.add(plugin.id())) {
-                initPlugin(plugin, "dir:" + dir);
+                initPlugin(plugin, source);
                 count++;
             }
         }
         return count;
     }
 
-    /** 从当前 classpath 加载插件（开发模式兜底）。 */
-    private void loadFromClasspath(Set<String> loadedIds) {
-        for (Plugin plugin : ServiceLoader.load(Plugin.class)) {
-            if (loadedIds.add(plugin.id())) {
-                initPlugin(plugin, "classpath");
+    private void initPlugin(Plugin plugin, String source) {
+        String id = "unknown";
+        String name = "unknown";
+        String version = "-";
+        try {
+            id = plugin.id();
+            name = plugin.name();
+            version = plugin.version();
+        } catch (Throwable ignored) {
+            // 连元信息都读不到也按 unknown 记录，不影响其他插件
+        }
+        log.info("[plugin] 加载插件: {} v{} ({}) [{}]", id, version, name, source);
+
+        int routesBefore = routes.size();
+        int guardsBefore = guards.size();
+        Map<Class<?>, Object> extensionsBefore = new HashMap<>(extensions);
+        try {
+            plugin.init(new DefaultPluginContext(id));
+            plugins.add(plugin);
+        } catch (VirtualMachineError e) {
+            throw e; // OOM 等不可恢复错误直接上抛，不做隔离
+        } catch (Throwable t) {
+            // 插件坏掉不能拖垮宿主：撤销它已注册的路由/守卫/扩展，其余插件照常装载
+            if (routes.size() > routesBefore) {
+                routes.subList(routesBefore, routes.size()).clear();
             }
+            if (guards.size() > guardsBefore) {
+                guards.subList(guardsBefore, guards.size()).clear();
+            }
+            extensions.clear();
+            extensions.putAll(extensionsBefore);
+            String error = briefError(t);
+            failures.add(new FailedPlugin(id, name, version, error));
+            log.error("[plugin] 插件 {} 初始化失败，已跳过（宿主继续启动）: {}", id, error, t);
         }
     }
 
-    private void initPlugin(Plugin plugin, String source) {
-        log.info("[plugin] 加载插件: {} v{} ({}) [{}]", plugin.id(), plugin.version(), plugin.name(), source);
-        plugin.init(new DefaultPluginContext(plugin.id()));
-        plugins.add(plugin);
+    private static String briefError(Throwable t) {
+        String msg = t.getMessage();
+        return t.getClass().getSimpleName() + (msg == null || msg.isBlank() ? "" : ": " + msg);
+    }
+
+    public List<FailedPlugin> getFailures() {
+        return List.copyOf(failures);
     }
 
     public List<Plugin> getPlugins() {
