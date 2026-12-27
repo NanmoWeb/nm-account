@@ -39,3 +39,5 @@ plugins:
     # OIDC issuer / discovery 中的端点前缀。留空则按请求的
     # X-Forwarded-Proto + X-Forwarded-Host 推导；反代未透传时请在此固定公网地址。
     # issuer: https://user.nmkangaroo.top
+  pilot:
+    max-per-minute: 20          # 同一 IP 每分钟最多提交的邀请码注册次数

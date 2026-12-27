@@ -4,7 +4,7 @@
 
 - 后端：Java 17 + Spring Boot 3.5.16（Spring MVC 函数式路由）+ PostgreSQL
 - 前端：原生 HTML/CSS/JS 静态页面（无构建链），由核心模块直接托管
-- 特征：业务能力以插件形式装配，核心只保留账户与会话；OAuth、注册、人机验证均为可拆卸插件
+- 特征：业务能力以插件形式装配，核心只保留账户与会话；OAuth、注册、人机验证、外校试点均为可拆卸插件
 
 ```
 账号站（宿主 + 插件契约）  ← 本仓库
@@ -55,8 +55,9 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 
 - Java SPI + 独立 jar（`plugins/` 目录）装载，插件可单独打包、单独升级
 - 管理后台：用户管理（**所有列可勾选显示/隐藏**，创建账号可填学号）、插件清单、**OAuth 应用管理**、
-  **人机验证配置**（Turnstile / Cap 可切换）、登录失败限流
+  **人机验证配置**（Turnstile / Cap 可切换）、**外校试点名额**、登录失败限流
 - Cloudflare Turnstile 人机验证以插件形式接入注册前置守卫
+- 外校试点（`pilot` 插件）：一次性邀请码注册、每校名额与负责人设置，校外用户凭 `school_id` / `is_rep` 接入 Ginkgo
 
 ---
 
@@ -75,10 +76,10 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 │  · 静态页面   classpath:/static/**                     │
 └───────┬──────────────────────────────────────────────┘
         │ 统一契约 com.nm.plugin.api（编译期 provided）
-┌───────▼───────┬───────────────┬──────────────────────┐
-│ oauth-server  │ register      │ captcha              │
-│ /oauth/**     │ 注册实现       │ 注册前置守卫(人机验证) │
-└───────────────┴───────────────┴──────────────────────┘
+┌───────▼───────┬───────────────┬──────────────┬───────┐
+│ oauth-server  │ register      │ captcha      │ pilot │
+│ /oauth/**     │ 注册实现       │ 注册守卫(人机) │ 外校试点│
+└───────────────┴───────────────┴──────────────┴───────┘
         │
 ┌───────▼──────────────────────────────────────────────┐
 │ PostgreSQL                                            │
@@ -96,11 +97,12 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 
 | 模块 | 职责 | 明确不负责 |
 |---|---|---|
-| `nm-account-plugin-api` | 纯契约层：`Plugin` 生命周期、`PluginContext` 门面、`RegistrationHandler` / `RegistrationGuard` 扩展点、`SecretCipher` | 任何业务实现 |
-| `nm-account-core` | 账户与会话、管理员接口、插件装载与路由汇总、静态页面、建表与初始化 | OAuth 协议、注册业务、人机验证 |
-| `nm-account-plugin-oauth` | OAuth 2.0 授权码流程、PKCE、OIDC（发现文档 / JWKS / id_token）与授权确认页，自持 `oauth_*` 表 | 用户凭据存储（复用核心 `nm_user` 与会话） |
-| `nm-account-plugin-register` | `RegistrationHandler` 实现：学籍号（后六位）/ 借书证号校验、派生学号、查重、落库 | 人机验证（由守卫插件负责） |
-| `nm-account-plugin-captcha` | `RegistrationGuard` 实现：**人机验证**（Turnstile / Cap 双提供商，按 `captcha.provider` 切换） | 账号创建 |
+| `nm-account-plugin-api` | 纯契约层：`Plugin` 生命周期、`PluginContext` 门面、`RegistrationHandler` / `RegistrationGuard` / `SessionAuth` / `AccountProvisioner` 扩展点、`SecretCipher` | 任何业务实现 |
+| `nm-account-core` | 账户与会话、管理员接口、插件装载与路由汇总、宿主能力实现（`HostCapabilities`）、静态页面、建表与初始化 | OAuth 协议、注册业务、人机验证、外校试点 |
+| `oauth-server`（插件仓库） | OAuth 2.0 授权码流程、PKCE、OIDC（发现文档 / JWKS / id_token）与授权确认页，自持 `oauth_*` 表 | 用户凭据存储（复用核心 `nm_user` 与会话） |
+| `register`（插件仓库） | `RegistrationHandler` 实现：学籍号（后六位）/ 借书证号校验、派生学号、查重、落库 | 人机验证（由守卫插件负责） |
+| `captcha`（插件仓库） | `RegistrationGuard` 实现：**人机验证**（Turnstile / Cap 双提供商，按 `captcha.provider` 切换） | 账号创建 |
+| `pilot`（插件仓库） | 外校试点：学校名额、一次性邀请码注册、负责人设置与管理端接口；建号与会话通过 `AccountProvisioner` / `SessionAuth` 复用宿主 | 密码哈希、会话存储、学号体系 |
 
 依赖方向：`core → plugin-api ← 各插件`；插件之间零依赖。
 
@@ -120,6 +122,8 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
    - `getConfig()` 读取 `plugins.<id>.*` 配置
 3. **扩展点**：核心定义「插座」（如 `RegistrationHandler`），插件提供「插头」。`POST /api/register`
    每次请求时向 `PluginManager` 查扩展实现，未安装注册插件时返回 `503`。
+   反方向的宿主能力同样走扩展点：核心在装载插件前登记 `SessionAuth`（会话鉴权）与
+   `AccountProvisioner`（查重 / 建号 / 查询码），插件通过 `getExtension(...)` 取用。
 
 **装载流程**（`PluginManager.loadAll()`，启动期一次性完成）
 
@@ -205,6 +209,8 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `oauth_code` | 一次性授权码 | 10 分钟有效；同时保存 PKCE challenge、scope、nonce |
 | `oauth_access_token` | OAuth 访问令牌 | 有效期由 `plugins.oauth-server.token-ttl-hours` 决定（默认 2 小时）；记录授予的 scope |
 | `oauth_signing_key` | OIDC 签名密钥 | RSA 2048，私钥 AES-GCM 加密入库，`kid` 用于 JWKS |
+| `nm_school` | 外校试点学校 | `quota` 名额上限；`rep_username` 登记后，该用户名注册即置 `is_rep` |
+| `nm_invite_code` | 外校试点邀请码 | 全局唯一、一次性；核销写 `used_by / used_at`；格式 `[A-Z]{2}-[A-Z2-9]{8}` |
 
 ---
 
@@ -247,6 +253,15 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `DELETE` | `/api/admin/oauth-clients/{clientId}` | admin：删除应用（同时吊销其令牌与授权码） |
 | `GET` | `/.well-known/openid-configuration` | OIDC 发现文档（端点、算法、scope） |
 | `GET` | `/.well-known/jwks.json` | RS256 公钥集，供客户端验签 `id_token` |
+
+### 外校试点（pilot 插件）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| `GET` | `/api/pilot/info` | 公开 | 试点学校、名额与剩余数（不披露邀请码） |
+| `POST` | `/api/pilot/register` | 公开 | 凭一次性邀请码注册（核销 + 建号 + 发放查询码，事务；单 IP 限流） |
+| `GET` | `/api/admin/pilot` | admin | 学校名额与邀请码使用明细 |
+| `POST` | `/api/admin/pilot/rep` | admin | 登记学校负责人（`{schoolCode, username}`） |
 
 ### 其他
 

@@ -83,12 +83,12 @@ public class AccountService {
                 username);
     }
 
+    /** 用户名是否已被占用（忽略大小写：注册插件、后台建号与外校试点共用同一口径）。 */
     public boolean usernameExists(String username) {
         return !jdbc.queryForList(
-                "SELECT 1 FROM nm_user WHERE username = ?", username).isEmpty();
+                "SELECT 1 FROM nm_user WHERE lower(username) = lower(?)", username).isEmpty();
     }
 
-    /** 管理员手动创建账号（不要求邮箱/证件号），密码 BCrypt 哈希存储，返回新用户 ID。 */
     /**
      * 管理员手动创建账号。
      *
@@ -108,6 +108,31 @@ public class AccountService {
             ps.setString(3, realName);
             ps.setString(4, studentNo == null || studentNo.isBlank() ? null : studentNo.trim());
             ps.setString(5, role);
+            return ps;
+        }, keyHolder);
+        Number id = keyHolder.getKey();
+        return id == null ? -1 : id.longValue();
+    }
+
+    /**
+     * 创建不属于学号体系的普通账号（外校试点等）：可带学校归属与负责人标记。
+     * 密码 BCrypt 哈希存储，role 固定为 user。
+     */
+    public long createUser(com.nm.plugin.api.AccountProvisioner.NewAccount account) {
+        org.springframework.jdbc.support.GeneratedKeyHolder keyHolder =
+                new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO nm_user(username, password_hash, real_name, student_no, "
+                            + "school_id, is_rep, role) VALUES (?,?,?,?,?,?,'user')",
+                    new String[] {"id"});
+            ps.setString(1, account.username());
+            ps.setString(2, encoder.encode(account.password()));
+            ps.setString(3, account.realName());
+            String studentNo = account.studentNo();
+            ps.setString(4, studentNo == null || studentNo.isBlank() ? null : studentNo.trim());
+            ps.setString(5, account.schoolId());
+            ps.setBoolean(6, account.rep());
             return ps;
         }, keyHolder);
         Number id = keyHolder.getKey();
@@ -136,9 +161,16 @@ public class AccountService {
 
     /**
      * 为注册成功的账号生成并保存申请查询码（NM- + 8 位，去掉易混淆字符）。
-     * 查询码仅用于凭码自助查询审核进度，不作为登录凭据。
+     * 查询码仅用于凭码自助查询审核进度，不作为登录凭据；已有查询码时原样返回。
      */
     public String issueApplyCode(long userId) {
+        // 幂等：账号已有查询码（重复调用或并发注册）时直接返回已保存的值
+        List<String> existing = jdbc.queryForList(
+                "SELECT apply_code FROM nm_user WHERE id = ? AND apply_code IS NOT NULL",
+                String.class, userId);
+        if (!existing.isEmpty()) {
+            return existing.get(0);
+        }
         final String alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
         SecureRandom random = new SecureRandom();
         for (int attempt = 0; attempt < 8; attempt++) {

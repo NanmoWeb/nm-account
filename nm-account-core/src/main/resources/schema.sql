@@ -118,8 +118,9 @@ INSERT INTO nm_class_roster(grade_year, class_no, male_count, female_count) VALU
     (2026, 10, 16, 32)
 ON CONFLICT (grade_year, class_no) DO NOTHING;
 
--- ===== 外校试点（2026-12 新增）=====
+-- ===== 外校试点插件领域（pilot 插件）=====
 -- 外校用户不以学号锚定，改用一次性邀请码绑定学校；student_no 保持为空。
+-- 表结构由宿主 schema 统一初始化，业务路由由 pilot 插件提供（未装插件则仅保留表）。
 CREATE TABLE IF NOT EXISTS nm_school (
     code         VARCHAR(32) PRIMARY KEY,   -- 学校代码，如 fdfz
     name         VARCHAR(64) NOT NULL,      -- 展示名称，如 复旦附中

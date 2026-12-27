@@ -64,10 +64,14 @@ public class PluginManager {
     private final com.nm.plugin.api.SecretCipher secretCipher;
 
     public PluginManager(DataSource dataSource, Environment environment,
-                         com.nm.plugin.api.SecretCipher secretCipher) {
+                         com.nm.plugin.api.SecretCipher secretCipher,
+                         HostCapabilities hostCapabilities) {
         this.dataSource = dataSource;
         this.environment = environment;
         this.secretCipher = secretCipher;
+        // 宿主能力先于插件装载登记，插件 init 时即可通过 getExtension 取用
+        extensions.put(com.nm.plugin.api.SessionAuth.class, hostCapabilities);
+        extensions.put(com.nm.plugin.api.AccountProvisioner.class, hostCapabilities);
     }
 
     /** 由 Spring 生命周期回调触发（见 PluginRouteConfiguration）。 */
