@@ -14,6 +14,8 @@
   .login-card input { text-align: left; margin-bottom: 4px; }
   .login-card .btn { width: 100%; margin-top: 20px; }
   .login-card .alt { margin-top: 22px; font-size: 13px; color: var(--muted); }
+  .login-card .alt-actions { display: flex; gap: 10px; margin-top: 12px; }
+  .login-card .alt-actions .btn { width: auto; flex: 1; margin-top: 0; padding: 10px 0; }
 </style>
 </head>
 <body>
@@ -26,10 +28,14 @@
     <button class="btn" type="submit">登 录</button>
   </form>
   <div class="msg" id="msg" style="text-align:left"></div>
-  <div class="alt">还没有账号？<a href="/register.html">立即注册</a></div>
+  <div class="alt">还没有账号？</div>
+  <div class="alt-actions">
+    <a class="btn ghost" href="/register.html">立即注册</a>
+    <a class="btn ghost" href="/status">查询审批状态</a>
+  </div>
 </div>
 
-<script src="/app.js"></script>
+<script src="/app.js?v=20261224-2"></script>
 <script>
 async function doLogin(e) {
   e.preventDefault();

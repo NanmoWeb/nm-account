@@ -366,6 +366,40 @@
         }
       }
 
+      /* ---- 外校试点名额 ---- */
+      const pilot = reactive({ schools: [], codes: [], repSchool: 'fdfz', repUsername: '' });
+      async function loadPilot() {
+        try {
+          const res = await fetch('/api/admin/pilot');
+          if (!res.ok) return;
+          const data = await res.json();
+          pilot.schools = data.schools || [];
+          pilot.codes = data.codes || [];
+          if (pilot.schools.length) {
+            pilot.repSchool = pilot.schools[0].code;
+            pilot.repUsername = pilot.schools[0].rep_username || '';
+          }
+        } catch (e) { /* 试点未开放 */ }
+      }
+      async function saveRep() {
+        const res = await fetch('/api/admin/pilot/rep', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ schoolCode: pilot.repSchool, username: pilot.repUsername.trim() })
+        });
+        const data = await res.json().catch(() => ({}));
+        toast(data.message || data.error || (res.ok ? '负责人已更新' : '保存失败'), res.ok);
+        if (res.ok) loadPilot();
+      }
+      async function copyCode(code) {
+        try {
+          await navigator.clipboard.writeText(code);
+          toast('邀请码已复制');
+        } catch (e) {
+          toast('复制失败，请手动选择文本复制', false);
+        }
+      }
+
       onMounted(async () => {
         const me = await fetchMe();
         if (!me) { location.href = '/login.html'; return; }
@@ -375,6 +409,7 @@
         loadPlugins();
         loadClients();
         loadSettings();
+        loadPilot();
       });
 
       /* ---------- 视图 ---------- */
@@ -434,7 +469,7 @@
           case 'role':
             return h('td', { key: col.key }, [h('span', {
               class: 'badge ' + u.role
-            }, u.role === 'admin' ? '管理员' : '用户')]);
+            }, u.role === 'admin' ? '管理员' : '学生')]);
           case 'created_at':
             return h('td', { key: col.key }, (u.created_at || '').replace('T', ' ').substring(0, 19));
           case 'actions':
@@ -774,7 +809,7 @@
               value: createForm.role,
               onChange: (e) => { createForm.role = e.target.value; }
             }, [
-              h('option', { value: 'user' }, '用户'),
+              h('option', { value: 'user' }, '学生'),
               h('option', { value: 'admin' }, '管理员')
             ]),
 
@@ -786,6 +821,66 @@
           ])
         ]);
       }
+
+      function pilotPanel() {
+        return h('div', [
+          h('div', { class: 'table-head' }, [h('h3', null, '试点名额')]),
+          h('table', null, [
+            h('thead', null, [h('tr', null, [
+              h('th', null, '学校'), h('th', null, '负责人'), h('th', null, '已用 / 名额')
+            ])]),
+            h('tbody', null, pilot.schools.length === 0
+              ? [h('tr', null, [h('td', { colspan: 3 }, '当前未开放试点')])]
+              : pilot.schools.map((s) => h('tr', { key: s.code }, [
+                  h('td', null, s.name),
+                  h('td', null, s.rep_username || '—'),
+                  h('td', null, s.used + ' / ' + s.quota)
+                ])))
+          ]),
+          pilot.schools.length ? h('div', { style: 'margin-top:20px;' }, [
+            h('label', null, '登记负责人（用户名，注册时生效）'),
+            h('div', { class: 'pwd-row', style: 'max-width:460px;' }, [
+              h('div', null, h('input', {
+                value: pilot.repUsername,
+                placeholder: '负责人用户名',
+                onInput: (e) => { pilot.repUsername = e.target.value; }
+              })),
+              h('button', { class: 'btn', type: 'button', onClick: saveRep }, '保存')
+            ])
+          ]) : null,
+          h('div', { class: 'table-head', style: 'margin-top:26px;' }, [
+            h('h3', null, '邀请码')
+          ]),
+          h('table', null, [
+            h('thead', null, [h('tr', null, [
+              h('th', null, '邀请码'), h('th', null, '学校'), h('th', null, '状态'),
+              h('th', null, '使用者'), h('th', null, '使用时间')
+            ])]),
+            h('tbody', null, pilot.codes.map((c) => h('tr', { key: c.code }, [
+              h('td', null, h('button', {
+                class: 'btn ghost small',
+                type: 'button',
+                title: '点击复制',
+                onClick: () => copyCode(c.code)
+              }, c.code)),
+              h('td', null, c.school_code),
+              h('td', null, c.used_by ? '已使用' : '未使用'),
+              h('td', null, c.used_by ? (c.used_by + (c.real_name ? '（' + c.real_name + '）' : '')) : '—'),
+              h('td', null, c.used_at ? String(c.used_at).slice(0, 16).replace('T', ' ') : '—')
+            ])))
+          ])
+        ]);
+      }
+
+      const mainPanel = () => {
+        switch (tab.value) {
+          case 'users': return h('div', { class: 'card' }, [userTable()]);
+          case 'plugins': return h('div', { class: 'card' }, [pluginTable()]);
+          case 'clients': return h('div', { class: 'card' }, [clientTable()]);
+          case 'pilot': return h('div', { class: 'card' }, [pilotPanel()]);
+          default: return h('div', { class: 'card' }, [settingsPanel()]);
+        }
+      };
 
       return () => {
         if (denied.value) {
@@ -799,17 +894,12 @@
               navItem('users', '👤 用户管理'),
               navItem('plugins', '🧩 插件管理'),
               navItem('clients', '🔑 OAuth 应用'),
+              navItem('pilot', '试点名额'),
               navItem('settings', '🛡️ 安全设置')
             ])
           ]),
           h('section', { class: 'main' }, [
-            tab.value === 'users'
-              ? h('div', { class: 'card' }, [userTable()])
-              : (tab.value === 'plugins'
-                ? h('div', { class: 'card' }, [pluginTable()])
-                : (tab.value === 'clients'
-                  ? h('div', { class: 'card' }, [clientTable()])
-                  : h('div', { class: 'card' }, [settingsPanel()]))),
+            mainPanel(),
             createModal(),
             clientCreateModal(),
             secretModalView()

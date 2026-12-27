@@ -1,5 +1,6 @@
 package com.nm.core.account;
 
+import java.security.SecureRandom;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +78,8 @@ public class AccountService {
 
     public Map<String, Object> profile(String username) {
         return jdbc.queryForMap(
-                "SELECT id, username, email, real_name, role, created_at FROM nm_user WHERE username = ?",
+                "SELECT id, username, email, real_name, student_no, gender, card_type, card_number, "
+                        + "role, created_at FROM nm_user WHERE username = ?",
                 username);
     }
 
@@ -130,6 +132,37 @@ public class AccountService {
 
     public void deleteUser(long id) {
         jdbc.update("DELETE FROM nm_user WHERE id = ?", id);
+    }
+
+    /**
+     * 为注册成功的账号生成并保存申请查询码（NM- + 8 位，去掉易混淆字符）。
+     * 查询码仅用于凭码自助查询审核进度，不作为登录凭据。
+     */
+    public String issueApplyCode(long userId) {
+        final String alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+        SecureRandom random = new SecureRandom();
+        for (int attempt = 0; attempt < 8; attempt++) {
+            StringBuilder sb = new StringBuilder("NM-");
+            for (int i = 0; i < 8; i++) {
+                sb.append(alphabet.charAt(random.nextInt(alphabet.length())));
+            }
+            String code = sb.toString();
+            int updated = jdbc.update(
+                    "UPDATE nm_user SET apply_code = ? WHERE id = ? AND apply_code IS NULL",
+                    code, userId);
+            if (updated > 0) {
+                return code;
+            }
+        }
+        return null;
+    }
+
+    /** 申请状态查询：按查询码返回受理时间与状态，查不到返回 null。 */
+    public Map<String, Object> findApplicationByCode(String code) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT apply_code, real_name, card_type, created_at FROM nm_user WHERE apply_code = ?",
+                code);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     public record ChangePasswordResult(boolean success, String message) {

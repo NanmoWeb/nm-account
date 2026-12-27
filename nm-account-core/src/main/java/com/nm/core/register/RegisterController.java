@@ -1,8 +1,10 @@
 package com.nm.core.register;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
+import com.nm.core.account.AccountService;
 import com.nm.core.config.PluginManager;
 import com.nm.plugin.api.RegistrationGuard;
 import com.nm.plugin.api.RegistrationHandler;
@@ -25,9 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class RegisterController {
 
     private final PluginManager pluginManager;
+    private final AccountService accounts;
 
-    public RegisterController(PluginManager pluginManager) {
+    public RegisterController(PluginManager pluginManager, AccountService accounts) {
         this.pluginManager = pluginManager;
+        this.accounts = accounts;
     }
 
     public record RegisterRequest(String username, String password, String realName,
@@ -67,6 +71,16 @@ public class RegisterController {
             return ResponseEntity.status(500).body(new RegistrationHandler.RegistrationResult(
                     false, null, "注册失败：服务端异常，请稍后重试或联系管理员"));
         }
-        return ResponseEntity.status(result.success() ? 200 : 400).body(result);
+        if (!result.success()) {
+            return ResponseEntity.badRequest().body(result);
+        }
+        // 注册成功即发放查询码，供用户凭码自助查询审核状态
+        String applyCode = result.userId() == null ? null : accounts.issueApplyCode(result.userId());
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("success", true);
+        body.put("userId", result.userId());
+        body.put("message", result.message());
+        body.put("applyCode", applyCode);
+        return ResponseEntity.ok(body);
     }
 }

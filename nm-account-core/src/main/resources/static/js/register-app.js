@@ -13,7 +13,11 @@
         username: '', password: '', realName: '',
         cardType: 'student', gender: '', cardNumber: ''
       });
+      const mode = ref('school');
+      const pilotInfo = ref(null);
+      const pilot = reactive({ code: '' });
       const msg = reactive({ show: false, ok: false, text: '' });
+      const done = reactive({ show: false, applyCode: '', copied: false });
       const captchaReady = ref(false);
       const captchaBox = ref(null);
       // 人机验证：provider = turnstile | cap | none
@@ -25,6 +29,24 @@
 
       const flash = (text, ok) => { msg.text = text; msg.ok = ok; msg.show = true; };
       const hide = () => { msg.show = false; };
+
+      async function copyCode() {
+        if (!done.applyCode) return;
+        try {
+          await navigator.clipboard.writeText(done.applyCode);
+        } catch (e) {
+          // 非安全上下文（如 http）退回 textarea 复制
+          const ta = document.createElement('textarea');
+          ta.value = done.applyCode;
+          ta.style.cssText = 'position:fixed;left:-9999px;';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); } catch (e2) {}
+          document.body.removeChild(ta);
+        }
+        done.copied = true;
+        setTimeout(() => { done.copied = false; }, 1800);
+      }
 
       /* ---- 人机验证：按后台选择的提供商渲染组件 ---- */
 
@@ -99,6 +121,10 @@
 
       onMounted(async () => {
         try {
+          const res = await fetch('/api/pilot/info');
+          if (res.ok) pilotInfo.value = await res.json();
+        } catch (e) { /* 试点未开放：保持不显示 */ }
+        try {
           const res = await fetch('/api/captcha/config');
           const cfg = await res.json();
           if (!cfg.enabled || !cfg.provider || cfg.provider === 'none') return;
@@ -140,113 +166,186 @@
         if (!form.realName.trim()) {
           return flash('请填写真实姓名', false);
         }
-        if (form.cardType === 'student' && !form.gender) {
-          return flash('请选择性别', false);
-        }
-        if (!form.cardNumber.trim()) {
-          return flash(form.cardType === 'student' ? '请输入学籍号后六位' : '请输入借书证号', false);
+        if (mode.value === 'school') {
+          if (form.cardType === 'student' && !form.gender) {
+            return flash('请选择性别', false);
+          }
+          if (!form.cardNumber.trim()) {
+            return flash(form.cardType === 'student' ? '请输入学籍号后六位' : '请输入借书证号', false);
+          }
+        } else if (!pilot.code.trim()) {
+          return flash('请输入邀请码', false);
         }
 
         let turnstileToken = '';
-        if (captchaReady.value) {
+        if (mode.value === 'school' && captchaReady.value) {
           turnstileToken = currentToken();
           if (!turnstileToken) return flash('请完成人机验证', false);
         }
 
-        const res = await fetch('/api/register', {
+        const isPilot = mode.value === 'pilot';
+        const payload = isPilot
+          ? {
+              code: pilot.code.trim(),
+              username: form.username.trim(),
+              password: form.password,
+              realName: form.realName.trim()
+            }
+          : {
+              username: form.username.trim(),
+              password: form.password,
+              realName: form.realName.trim(),
+              cardType: form.cardType,
+              cardNumber: form.cardNumber.trim(),
+              gender: form.cardType === 'student' ? form.gender : null,
+              turnstileToken: turnstileToken
+            };
+        const res = await fetch(isPilot ? '/api/pilot/register' : '/api/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: form.username.trim(),
-            password: form.password,
-            realName: form.realName.trim(),
-            cardType: form.cardType,
-            cardNumber: form.cardNumber.trim(),
-            gender: form.cardType === 'student' ? form.gender : null,
-            turnstileToken: turnstileToken
-          })
+          body: JSON.stringify(payload)
         });
         const data = await res.json().catch(() => ({ success: false, message: '注册失败，请稍后重试' }));
-        flash(data.message || '注册失败', !!data.success);
         if (data.success) {
-          setTimeout(() => { location.href = '/login.html'; }, 1500);
-        } else if (captchaReady.value) {
-          resetCaptcha();
+          msg.show = false;
+          done.applyCode = data.applyCode || '';
+          done.show = true;
+        } else {
+          flash(data.message || '注册失败', false);
+          if (!isPilot && captchaReady.value) resetCaptcha();
         }
       }
 
       const labelled = (label, input) => [h('label', null, label), input];
 
+      if (done.show) {
+        return h('div', { class: 'reg-card' }, [
+          h('div', { class: 'logo' }, 'NM Account'),
+          h('div', { class: 'sub' }, '注册申请已提交'),
+          h('div', { class: 'apply-note' }, '请保存下方查询码，凭码可查询审核状态'),
+          h('button', {
+            class: 'apply-code',
+            type: 'button',
+            title: '点击复制',
+            onClick: copyCode
+          }, done.applyCode),
+          h('div', { class: 'apply-copy' }, done.copied ? '已复制到剪贴板' : '点击查询码即可复制'),
+          h('a', { class: 'btn', href: '/status', style: 'display:block;text-align:center;' }, '查询审批状态'),
+          h('button', {
+            class: 'btn ghost',
+            style: 'width:100%;margin-top:10px;',
+            type: 'button',
+            onClick: () => { location.href = '/login.html'; }
+          }, '前往登录')
+        ]);
+      }
+
+      const commonFields = () => [
+        ...labelled('用户名', h('input', {
+          value: form.username,
+          placeholder: '3-32 位字母、数字或下划线',
+          onInput: (e) => { form.username = e.target.value; }
+        })),
+        ...labelled('密码', h('input', {
+          type: 'password',
+          value: form.password,
+          placeholder: '至少 6 位',
+          onInput: (e) => { form.password = e.target.value; }
+        })),
+        ...labelled('真实姓名', h('input', {
+          value: form.realName,
+          placeholder: '请输入真实姓名',
+          onInput: (e) => { form.realName = e.target.value; }
+        }))
+      ];
+
+      const tabs = () => pilotInfo.value && pilotInfo.value.open
+        ? h('div', { class: 'reg-tabs' }, [
+            h('button', {
+              type: 'button',
+              class: mode.value === 'school' ? 'on' : '',
+              onClick: () => { mode.value = 'school'; hide(); }
+            }, '本校学生'),
+            h('button', {
+              type: 'button',
+              class: mode.value === 'pilot' ? 'on' : '',
+              onClick: () => { mode.value = 'pilot'; hide(); }
+            }, '外校试点')
+          ])
+        : null;
+
+      const pilotForm = () => {
+        const schools = (pilotInfo.value && pilotInfo.value.schools) || [];
+        return h('form', { onSubmit: (e) => { e.preventDefault(); submit(); } }, [
+          h('div', { class: 'pilot-note' }, '仅限受邀学校，凭一次性邀请码注册；邀请码使用后失效。'),
+          ...schools.map((s) => h('div', { key: s.code, class: 'pilot-quota' },
+            s.name + ' · 剩余 ' + s.remaining + ' 个名额')),
+          ...labelled('邀请码', h('input', {
+            value: pilot.code,
+            placeholder: 'FF-XXXXXXXX',
+            onInput: (e) => { pilot.code = e.target.value; }
+          })),
+          ...commonFields(),
+          h('button', { class: 'btn', type: 'submit' }, '注 册')
+        ]);
+      };
+
+      const schoolForm = () => h('form', {
+        onSubmit: (e) => { e.preventDefault(); submit(); }
+      }, [
+        ...commonFields(),
+
+        h('label', null, '证件类型（二选一）'),
+        h('div', { class: 'card-type' }, CARD_TYPES.map((t) => h('label', {
+          key: t.value,
+          class: form.cardType === t.value ? 'active' : '',
+          onClick: () => { form.cardType = t.value; form.cardNumber = ''; hide(); }
+        }, t.label))),
+
+        form.cardType === 'student'
+          ? h('div', { key: 'gender' }, [
+              h('label', null, '性别'),
+              h('select', {
+                value: form.gender,
+                onChange: (e) => { form.gender = e.target.value; }
+              }, [
+                h('option', { value: '' }, '请选择性别'),
+                h('option', { value: 'male' }, '男'),
+                h('option', { value: 'female' }, '女')
+              ])
+            ])
+          : null,
+
+        ...labelled(form.cardType === 'student' ? '学籍号' : '借书证号',
+          h('input', {
+            value: form.cardNumber,
+            placeholder: form.cardType === 'student' ? '请输入学籍号后六位' : '请输入借书证号',
+            onInput: (e) => { form.cardNumber = e.target.value; }
+          })),
+
+        h('div', {
+          ref: captchaBox,
+          style: captchaReady.value ? 'margin-top:14px;' : 'display:none;'
+        }),
+
+        h('button', { class: 'btn', type: 'submit' }, '注 册')
+      ]);
+
       return () => h('div', { class: 'reg-card' }, [
         h('div', { class: 'logo' }, 'NM Account'),
         h('div', { class: 'sub' }, '创建您的账号'),
-
-        h('form', {
-          onSubmit: (e) => { e.preventDefault(); submit(); }
-        }, [
-          ...labelled('用户名', h('input', {
-            value: form.username,
-            placeholder: '3-32 位字母、数字或下划线',
-            onInput: (e) => { form.username = e.target.value; }
-          })),
-          ...labelled('密码', h('input', {
-            type: 'password',
-            value: form.password,
-            placeholder: '至少 6 位',
-            onInput: (e) => { form.password = e.target.value; }
-          })),
-          ...labelled('真实姓名', h('input', {
-            value: form.realName,
-            placeholder: '请输入真实姓名',
-            onInput: (e) => { form.realName = e.target.value; }
-          })),
-
-          h('label', null, '证件类型（二选一）'),
-          h('div', { class: 'card-type' }, CARD_TYPES.map((t) => h('label', {
-            key: t.value,
-            class: form.cardType === t.value ? 'active' : '',
-            onClick: () => { form.cardType = t.value; form.cardNumber = ''; hide(); }
-          }, t.label))),
-
-          form.cardType === 'student'
-            ? h('div', { key: 'gender' }, [
-                h('label', null, '性别'),
-                h('select', {
-                  value: form.gender,
-                  onChange: (e) => { form.gender = e.target.value; }
-                }, [
-                  h('option', { value: '' }, '请选择性别'),
-                  h('option', { value: 'male' }, '男'),
-                  h('option', { value: 'female' }, '女')
-                ])
-              ])
-            : null,
-
-          ...labelled(form.cardType === 'student' ? '学籍号' : '借书证号',
-            h('input', {
-              value: form.cardNumber,
-              placeholder: form.cardType === 'student' ? '请输入学籍号后六位' : '请输入借书证号',
-              onInput: (e) => { form.cardNumber = e.target.value; }
-            })),
-
-          h('div', {
-            ref: captchaBox,
-            style: captchaReady.value ? 'margin-top:14px;' : 'display:none;'
-          }),
-
-          h('button', { class: 'btn', type: 'submit' }, '注 册')
-        ]),
+        tabs(),
+        mode.value === 'pilot' ? pilotForm() : schoolForm(),
 
         h('div', {
           class: 'msg ' + (msg.ok ? 'ok' : 'err'),
           style: msg.show ? 'display:block' : 'display:none'
         }, msg.text),
 
-        h('div', { class: 'alt' }, [
-          '已有账号？',
-          h('a', { href: '/login.html' }, '去登录'),
-          '\u00a0·\u00a0',
-          h('a', { href: '/' }, '返回主页')
+        h('div', { class: 'alt' }, '已有账号？'),
+        h('div', { class: 'alt-actions' }, [
+          h('a', { class: 'btn ghost', href: '/login.html' }, '去登录'),
+          h('a', { class: 'btn ghost', href: '/status' }, '查询审批状态')
         ])
       ]);
     }

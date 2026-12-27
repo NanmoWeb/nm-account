@@ -9,7 +9,7 @@ async function fetchMe() {
 function renderNavbar(me) {
   const el = document.getElementById('nav-right');
   if (!me) {
-    el.innerHTML = `<a href="/login.html">登录</a><a href="/register.html" class="btn">注册</a>`;
+    el.innerHTML = `<a href="/status">查询审批状态</a><a href="/login.html">登录</a><a href="/register.html" class="btn">注册</a>`;
     return;
   }
   el.innerHTML = `

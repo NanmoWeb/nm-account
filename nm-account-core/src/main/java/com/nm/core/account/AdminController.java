@@ -61,7 +61,8 @@ public class AdminController {
         String password = req.password();
         String realName = req.realName() == null ? "" : req.realName().trim();
         String studentNo = req.studentNo() == null ? "" : req.studentNo().trim();
-        String role = "admin".equals(req.role()) ? "admin" : "user";
+        // 当前只开放两档：admin（管理员）| user（学生，默认）；teacher 为后续预留
+        String role = "admin".equals(req.role() == null ? "" : req.role().trim()) ? "admin" : "user";
 
         if (!username.matches("[A-Za-z0-9_]{3,32}")) {
             return ResponseEntity.badRequest().body(Map.of("error", "用户名须为 3-32 位字母、数字或下划线"));

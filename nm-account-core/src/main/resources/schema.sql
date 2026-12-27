@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS nm_user (
 ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS real_name   VARCHAR(64);
 ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS card_type   VARCHAR(16);
 ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS card_number VARCHAR(32);
+-- 注册申请查询码（凭码自助查询审核状态；唯一，空值不参与索引）
+ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS apply_code  VARCHAR(32);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_nm_user_apply_code
+    ON nm_user(apply_code) WHERE apply_code IS NOT NULL;
 
 -- 同一证件号仅可注册一次（部分唯一索引，幂等）
 CREATE UNIQUE INDEX IF NOT EXISTS uq_nm_user_card_number
@@ -113,3 +117,25 @@ INSERT INTO nm_class_roster(grade_year, class_no, male_count, female_count) VALU
     (2026, 9, 15, 33),
     (2026, 10, 16, 32)
 ON CONFLICT (grade_year, class_no) DO NOTHING;
+
+-- ===== 外校试点（2026-12 新增）=====
+-- 外校用户不以学号锚定，改用一次性邀请码绑定学校；student_no 保持为空。
+CREATE TABLE IF NOT EXISTS nm_school (
+    code         VARCHAR(32) PRIMARY KEY,   -- 学校代码，如 fdfz
+    name         VARCHAR(64) NOT NULL,      -- 展示名称，如 复旦附中
+    quota        INTEGER     NOT NULL DEFAULT 10,
+    rep_username VARCHAR(64),               -- 该校负责人用户名（如 Tigercrl）
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS nm_invite_code (
+    code        VARCHAR(32) PRIMARY KEY,    -- 一次性邀请码，如 FF-XXXXXXXX
+    school_code VARCHAR(32) NOT NULL REFERENCES nm_school(code),
+    used_by     BIGINT REFERENCES nm_user(id),
+    used_at     TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_nm_invite_code_school ON nm_invite_code(school_code);
+
+ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS school_id VARCHAR(32);
+ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS is_rep    BOOLEAN NOT NULL DEFAULT false;
