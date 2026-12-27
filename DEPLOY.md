@@ -1,7 +1,7 @@
 # NM Account 部署注意事项
 
 > 编译产物：核心 `nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar`（Spring Boot 可执行 fat jar，约 22MB）  
-> 与插件 `plugins/` 目录下的独立插件 jar（oauth / register / turnstile）。
+> 与插件 `plugins/` 目录下的独立插件 jar（oauth / register / captcha / pilot）。
 
 ## 一、前置依赖
 
@@ -443,12 +443,13 @@ cd nm-account && mvn -DskipTests package
 
 # 2) 插件（独立仓库，自带同源 sdk 副本，可单独构建）
 cd nm-account-plugins && mvn -DskipTests package
-#   oauth/target/nm-plugin-oauth-1.1.0.jar
-#   register/target/nm-plugin-register-1.2.0.jar
-#   turnstile/target/nm-plugin-turnstile-1.0.0.jar
+#   oauth/target/nm-plugin-oauth-1.2.0.jar
+#   register/target/nm-plugin-register-1.8.0.jar
+#   captcha/target/nm-plugin-captcha-2.1.0.jar
+#   pilot/target/nm-plugin-pilot-1.0.0.jar
 ```
 
-**部署**：把三个 jar 放进宿主 `plugins/`（先删旧的 `nm-plugin-*.jar`，避免新旧同存时
+**部署**：把四个 jar 放进宿主 `plugins/`（先删旧的 `nm-plugin-*.jar`，避免新旧同存时
 `ServiceLoader` 加载到旧版本），然后重启宿主。插件版本可在管理后台「插件管理」或
 `GET /api/plugins` 核对。
 
