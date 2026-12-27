@@ -29,6 +29,7 @@
         <tomcat.override.version>10.1.62</tomcat.override.version>
         <postgresql.override.version>42.7.15</postgresql.override.version>
         <jackson.override.version>2.21.7</jackson.override.version>
+        <log4j2.override.version>2.25.6</log4j2.override.version>
     </properties>
 
     <dependencyManagement>
@@ -85,6 +86,18 @@
             </dependency>
             <!-- 注：jackson-annotations 走 2.21、module-parameter-names 无 2.21.7 发布，
                  二者由 Boot BOM 管理即可（不含本次命中的代码路径）。 -->
+            <!-- Log4j API / 桥接：2.24.3 的 MapMessage JSON 序列化对非有限浮点数编码不合规
+                 （GHSA-qv9r-c865-cp47，2.25.5 修复）；项目只用 Logback，仍统一提到 2.25.6。 -->
+            <dependency>
+                <groupId>org.apache.logging.log4j</groupId>
+                <artifactId>log4j-api</artifactId>
+                <version>${log4j2.override.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.logging.log4j</groupId>
+                <artifactId>log4j-to-slf4j</artifactId>
+                <version>${log4j2.override.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 </project>
