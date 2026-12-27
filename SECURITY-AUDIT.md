@@ -321,3 +321,20 @@ CSP（`frame-ancestors 'none'`、`object-src 'none'`、`form-action 'self'`，
 
 **C-1（默认口令）按用户要求暂缓。** 该账号为 `role=admin`，可直接登录管理后台并代表用户同意
 OAuth 授权，建议尽快改密并核查 `access_token` 表中的异常会话。
+
+---
+
+## 7. 2026-12-27 复扫（OSV 例行）
+
+CI 的「依赖漏洞扫描 · OSV」新扫出 6 条记录（Spring Framework 6.2.19 / Spring Boot 3.5.16 / log4j-api 2.24.3）：
+
+- **已升级**：`log4j-api`、`log4j-to-slf4j` 2.24.3 → 2.25.6，消除 `GHSA-qv9r-c865-cp47`（MODERATE）。
+- **已豁免**（5 条，逐条登记在 `.osv-allowlist.json`，写明不可达路径与失效条件）：
+  - `GHSA-cqhh-73qg-8434`（CRITICAL，functional WebMvc 的 SSE 流）：虽用 RouterFunction 挂插件路由，但全部 handler 只返回 JSON / 重定向 / 静态 HTML，全仓库无 SSE 与流式响应。
+  - `GHSA-qrf8-rpgm-gx6r`（CRITICAL，Boot 请求匹配器尾斜杠绕过）：未引入 Spring Security 与 actuator，鉴权是自写 Cookie 守卫，不经过 EndpointRequest / PathRequest。
+  - `GHSA-96vf-qc2m-7q49`（HIGH，spring-beans 数据绑定 DoS）：入参均为 `@RequestBody` JSON 或手工取参，不存在 WebDataBinder / `@ModelAttribute` 绑定。
+  - `GHSA-53cv-4frm-9p27`（HIGH，Jetty reactive Cookie 丢 SameSite）：Servlet MVC + 内嵌 Tomcat，无 WebFlux / Jetty。
+  - `GHSA-549f-4rpc-3rw9`（MODERATE，EscapedErrors XSS）：不使用数据绑定 / Errors / 模板视图，无表单错误回显。
+- **根因**：Spring 6.2 与 Boot 3.5 的公开线（6.2.19 / 3.5.16）已是最后一版，安全修复只进 Spring 7.0.9+ 与 Boot 4.0.10+；升级到 Spring 7 / Boot 4 时这 5 条自动消失。
+
+复扫结果：37 个运行时依赖共 7 条记录（含此前已豁免的 2 条），全部命中豁免清单，`--fail-on HIGH` 通过。
