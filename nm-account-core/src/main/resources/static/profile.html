@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>账号中心 · NM Account</title>
 <link rel="icon" href="/img/favicon.ico">
-<script src="/theme.js?v=20270102-1"></script>
-<link rel="stylesheet" href="/style.css?v=20270102-1">
+<script src="/theme.js?v=20270102-2"></script>
+<link rel="stylesheet" href="/style.css?v=20270102-2">
 </head>
 <body>
 <header class="navbar">
@@ -35,11 +35,13 @@
           <div class="nm-identity-name">
             <span id="p-username"></span>
             <span class="badge user" id="p-role"></span>
+            <span class="nm-pill" id="p-rep" style="display:none;">试点负责人</span>
           </div>
           <div class="nm-identity-sub">
             <span id="p-realname"></span> · <span id="p-studentno"></span>
           </div>
         </div>
+        <a class="nm-mini-btn" id="pilot-entry" href="/pilot" style="display:none;">试点管理</a>
         <a class="nm-mini-btn" href="#pw-card">修改密码</a>
       </div>
     </section>
@@ -103,7 +105,7 @@
   </div>
 </main>
 
-<script src="/app.js?v=20270102-1"></script>
+<script src="/app.js?v=20270102-2"></script>
 <script>
 const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -126,9 +128,14 @@ const EVENT_LABEL = { login: '密码登录', oauth: '应用授权', failed: '登
   document.getElementById('avatar').textContent = (d.username || '?').substring(0, 1).toUpperCase();
   document.getElementById('p-username').textContent = d.username;
   document.getElementById('p-realname').textContent = d.real_name || '未填写姓名';
-  document.getElementById('p-studentno').textContent = d.student_no ? '学号 ' + d.student_no : '非学号账号';
+  document.getElementById('p-studentno').textContent = d.student_no
+    ? '学号 ' + d.student_no : (d.school_name || '非学号账号');
+  if (d.is_rep) {
+    document.getElementById('p-rep').style.display = '';
+    document.getElementById('pilot-entry').style.display = '';
+  }
   document.getElementById('p-created').textContent = fmt(d.created_at);
-  const roleText = d.role === 'admin' ? '管理员' : '学生';
+  const roleText = d.role === 'admin' ? '管理员' : (d.school_id ? '试点学校' : '学生');
   const roleEl = document.getElementById('p-role');
   roleEl.className = 'badge ' + (d.role || 'user');
   roleEl.textContent = roleText;

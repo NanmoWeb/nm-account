@@ -45,7 +45,7 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 - 注册要求真实姓名 + 证件号（借书证号含校验位规则），支持查重
 - 登录失败限流（同 IP + 用户名维度，阈值/锁定时长可在管理后台配置，默认 5 次锁定 15 分钟）
 - 注册成功后发放**申请查询码**（`NM-XXXXXXXX`），可在 `/status` 自助查询受理与审核状态（同 IP 每分钟 30 次）
-- 页面同时提供干净地址（`/login`、`/register`、`/admin`、`/profile`、`/status`），旧的 `*.html` 地址仍可用
+- 页面同时提供干净地址（`/login`、`/register`、`/admin`、`/profile`、`/pilot`、`/status`），旧的 `*.html` 地址仍可用
 
 **OAuth 2.0 授权服务器**
 
@@ -63,7 +63,7 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 - 管理后台：用户管理（**所有列可勾选显示/隐藏**，创建账号可填学号）、插件清单、**OAuth 应用管理**、
   **人机验证配置**（Turnstile / Cap 可切换）、**外校试点名额**、登录失败限流
 - Cloudflare Turnstile 人机验证以插件形式接入注册前置守卫
-- 外校试点（`pilot` 插件）：一次性邀请码注册、每校名额与负责人设置，校外用户凭 `school_id` / `is_rep` 接入 Ginkgo
+- 外校试点（`pilot` 插件）：多校名额管理（后台建校/调名额/批量发码/作废）、一次性邀请码注册、负责人设置与 `/pilot` 自助面板，校外用户凭 `school_id` / `is_rep` 接入 Ginkgo
 
 ---
 
@@ -241,7 +241,7 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `oauth_code` | 一次性授权码 | 10 分钟有效；同时保存 PKCE challenge、scope、nonce |
 | `oauth_access_token` | OAuth 访问令牌 | 有效期由 `plugins.oauth-server.token-ttl-hours` 决定（默认 2 小时）；记录授予的 scope |
 | `oauth_signing_key` | OIDC 签名密钥 | RSA 2048，私钥 AES-GCM 加密入库，`kid` 用于 JWKS |
-| `nm_school` | 外校试点学校 | `quota` 名额上限；`rep_username` 登记后，该用户名注册即置 `is_rep` |
+| `nm_school` | 外校试点学校 | `quota` 名额上限（也是邀请码总池上限）；`prefix` 邀请码前缀（两位大写字母，缺省按学校代码推断）；`rep_username` 登记后，该用户名注册即置 `is_rep` |
 | `nm_invite_code` | 外校试点邀请码 | 全局唯一、一次性；核销写 `used_by / used_at`；格式 `[A-Z]{2}-[A-Z2-9]{8}` |
 
 > 所有表（含 `nm_school`、`nm_invite_code`）都由宿主的 `schema.sql` 建立，业务读写则分属不同模块：
@@ -331,8 +331,15 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 |---|---|---|---|
 | `GET` | `/api/pilot/info` | 公开 | 试点学校、名额与剩余数（不披露邀请码） |
 | `POST` | `/api/pilot/register` | 公开 | 凭一次性邀请码注册（核销 + 建号 + 发放查询码，事务；单 IP 限流） |
-| `GET` | `/api/admin/pilot` | admin | 学校名额与邀请码使用明细 |
-| `POST` | `/api/admin/pilot/rep` | admin | 登记学校负责人（`{schoolCode, username}`） |
+| `GET` | `/api/pilot/rep` | 本校负责人 | 本校名额、邀请码列表与成员名单 |
+| `POST` | `/api/pilot/rep/codes` | 本校负责人 | 批量生成本校邀请码（`{count}`，受名额与已发放数约束） |
+| `DELETE` | `/api/pilot/rep/codes/{code}` | 本校负责人 | 作废本校未使用邀请码 |
+| `GET` | `/api/admin/pilot` | admin | 学校名额（含已发放/已用/未用/剩余）与邀请码明细 |
+| `POST` | `/api/admin/pilot/rep` | admin | 登记学校负责人（`{schoolCode, username}`，可提前登记未注册用户名） |
+| `POST` | `/api/admin/pilot/schools` | admin | 新增学校（`{code, name, prefix?, quota, repUsername?}`），并生成对应数量的邀请码 |
+| `PATCH` | `/api/admin/pilot/schools/{code}` | admin | 修改校名 / 名额 / 负责人（名额不得低于已发放邀请码数或已用数） |
+| `POST` | `/api/admin/pilot/codes` | admin | 批量生成邀请码（`{schoolCode, count}`，已发放总数不超过名额） |
+| `DELETE` | `/api/admin/pilot/codes/{code}` | admin | 作废未使用邀请码 |
 
 ### 其他
 
@@ -349,7 +356,8 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `/login`（`/login.html`） | 登录（支持 `?redirect=` 回跳） |
 | `/register`（`/register.html`） | 注册 |
 | `/status`（`/status.html`） | 注册申请状态查询 |
-| `/profile`（`/profile.html`） | 个人中心 |
+| `/profile`（`/profile.html`） | 个人中心（外校账号显示学校名 / 试点负责人，并给出试点管理入口） |
+| `/pilot`（`/pilot.html`） | 试点负责人自助面板（需本校负责人） |
 | `/admin`（`/admin.html`） | 管理后台（需 admin；用户表列可勾选显示，偏好存 localStorage） |
 | `/oauth/callback.html` | OAuth 演示客户端回调页（由 `oauth` 插件提供） |
 

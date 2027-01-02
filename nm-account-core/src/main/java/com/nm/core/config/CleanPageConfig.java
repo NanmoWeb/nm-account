@@ -17,5 +17,6 @@ public class CleanPageConfig implements WebMvcConfigurer {
         registry.addViewController("/login").setViewName("forward:/login.html");
         registry.addViewController("/admin").setViewName("forward:/admin.html");
         registry.addViewController("/profile").setViewName("forward:/profile.html");
+        registry.addViewController("/pilot").setViewName("forward:/pilot.html");
     }
 }

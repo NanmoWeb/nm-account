@@ -624,3 +624,13 @@ tbody tr:hover td { background: var(--nm-color-surface-subtle); }
   .nm-notif-toolbar { flex-wrap: wrap; }
   .page-head { flex-wrap: wrap; }
 }
+
+/* ==========================================================================
+   外校试点：管理后台表单行 / 负责人自助页
+   ========================================================================== */
+.pilot-form-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.pilot-form-row > input, .pilot-form-row > select { margin: 0; flex: 1 1 150px; min-width: 0; width: auto; }
+.pilot-form-row > .btn { margin: 0; white-space: nowrap; flex: 0 0 auto; }
+.pilot-hint { color: var(--nm-color-text-muted); font-size: 12px; line-height: 1.6; margin-top: 8px; }
+.pilot-gen-row { display: flex; gap: 8px; align-items: center; }
+.pilot-gen-row input { margin: 0; padding: 6px 8px; font-size: 13px; }

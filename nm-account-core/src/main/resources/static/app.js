@@ -117,6 +117,7 @@ function renderNavbar(me) {
   };
 
   menu.appendChild(item('账号中心', { href: '/profile.html' }));
+  if (me.is_rep) menu.appendChild(item('试点管理', { href: '/pilot' }));
   if (me.role === 'admin') menu.appendChild(item('管理后台', { href: '/admin.html' }));
   const sep = document.createElement('div');
   sep.className = 'user-menu-sep';

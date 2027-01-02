@@ -86,8 +86,11 @@ public class AccountService {
 
     public Map<String, Object> profile(String username) {
         return jdbc.queryForMap(
-                "SELECT id, username, email, real_name, student_no, gender, card_type, card_number, "
-                        + "role, created_at FROM nm_user WHERE username = ?",
+                "SELECT u.id, u.username, u.email, u.real_name, u.student_no, u.gender, u.card_type, "
+                        + "u.card_number, u.role, u.created_at, u.school_id, u.is_rep, "
+                        + "s.name AS school_name "
+                        + "FROM nm_user u LEFT JOIN nm_school s ON s.code = u.school_id "
+                        + "WHERE u.username = ?",
                 username);
     }
 

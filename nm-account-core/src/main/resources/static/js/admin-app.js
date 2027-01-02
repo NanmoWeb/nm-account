@@ -391,8 +391,27 @@
         }
       }
 
-      /* ---- 外校试点名额 ---- */
-      const pilot = reactive({ schools: [], codes: [], repSchool: 'fdfz', repUsername: '' });
+      /* ---- 外校试点：学校 / 名额 / 邀请码 ---- */
+      const pilot = reactive({
+        schools: [], codes: [], error: '',
+        create: { code: '', name: '', prefix: '', quota: 10, repUsername: '' },
+        edit: { code: '', quota: 10, repUsername: '' },
+        gen: { schoolCode: '', count: 1 }
+      });
+      const pilotArm = reactive({ code: '', until: 0 });
+
+      function syncPilotSelections() {
+        const list = pilot.schools || [];
+        if (!list.some((s) => s.code === pilot.edit.code)) {
+          pilot.edit.code = list.length ? list[0].code : '';
+        }
+        const sel = list.find((s) => s.code === pilot.edit.code);
+        pilot.edit.quota = sel ? sel.quota : 10;
+        pilot.edit.repUsername = sel ? (sel.rep_username || '') : '';
+        if (!list.some((s) => s.code === pilot.gen.schoolCode)) {
+          pilot.gen.schoolCode = list.length ? list[0].code : '';
+        }
+      }
       async function loadPilot() {
         try {
           const res = await fetch('/api/admin/pilot');
@@ -400,20 +419,78 @@
           const data = await res.json();
           pilot.schools = data.schools || [];
           pilot.codes = data.codes || [];
-          if (pilot.schools.length) {
-            pilot.repSchool = pilot.schools[0].code;
-            pilot.repUsername = pilot.schools[0].rep_username || '';
-          }
+          pilot.error = '';
+          syncPilotSelections();
         } catch (e) { /* 试点未开放 */ }
       }
-      async function saveRep() {
-        const res = await fetch('/api/admin/pilot/rep', {
-          method: 'POST',
+      function onEditSchoolChange(e) {
+        pilot.edit.code = e.target.value;
+        const sel = pilot.schools.find((s) => s.code === pilot.edit.code);
+        pilot.edit.quota = sel ? sel.quota : 10;
+        pilot.edit.repUsername = sel ? (sel.rep_username || '') : '';
+      }
+      async function savePilotSchool() {
+        if (!pilot.edit.code) return;
+        const quota = Number(pilot.edit.quota);
+        if (!Number.isInteger(quota) || quota < 1) { toast('名额须为正整数', false); return; }
+        const res = await fetch('/api/admin/pilot/schools/' + encodeURIComponent(pilot.edit.code), {
+          method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ schoolCode: pilot.repSchool, username: pilot.repUsername.trim() })
+          body: JSON.stringify({ quota, repUsername: pilot.edit.repUsername.trim() })
         });
         const data = await res.json().catch(() => ({}));
-        toast(data.message || data.error || (res.ok ? '负责人已更新' : '保存失败'), res.ok);
+        toast(data.message || data.error || (res.ok ? '已保存' : '保存失败'), res.ok);
+        if (res.ok) loadPilot();
+      }
+      async function createPilotSchool() {
+        const quota = Number(pilot.create.quota);
+        if (!pilot.create.code.trim() || !pilot.create.name.trim()) {
+          toast('请填写学校代码与名称', false); return;
+        }
+        if (!Number.isInteger(quota) || quota < 1) { toast('名额须为正整数', false); return; }
+        const res = await fetch('/api/admin/pilot/schools', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: pilot.create.code.trim(),
+            name: pilot.create.name.trim(),
+            prefix: pilot.create.prefix.trim(),
+            quota,
+            repUsername: pilot.create.repUsername.trim()
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        toast(data.message || data.error || (res.ok ? '学校已创建' : '创建失败'), res.ok);
+        if (res.ok) {
+          pilot.create.code = ''; pilot.create.name = ''; pilot.create.prefix = '';
+          pilot.create.quota = 10; pilot.create.repUsername = '';
+          loadPilot();
+        }
+      }
+      async function generatePilotCodes() {
+        const count = Number(pilot.gen.count);
+        if (!pilot.gen.schoolCode) { toast('请选择学校', false); return; }
+        if (!Number.isInteger(count) || count < 1) { toast('生成数量须为正整数', false); return; }
+        const res = await fetch('/api/admin/pilot/codes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ schoolCode: pilot.gen.schoolCode, count })
+        });
+        const data = await res.json().catch(() => ({}));
+        toast(data.message || data.error || (res.ok ? '已生成' : '生成失败'), res.ok);
+        if (res.ok) loadPilot();
+      }
+      async function revokePilotCode(code) {
+        if (pilotArm.code !== code || Date.now() > pilotArm.until) {
+          pilotArm.code = code;
+          pilotArm.until = Date.now() + 4000;
+          setTimeout(() => { if (pilotArm.code === code && Date.now() >= pilotArm.until) pilotArm.code = ''; }, 4200);
+          return;
+        }
+        pilotArm.code = '';
+        const res = await fetch('/api/admin/pilot/codes/' + encodeURIComponent(code), { method: 'DELETE' });
+        const data = await res.json().catch(() => ({}));
+        toast(data.message || data.error || (res.ok ? '邀请码已作废' : '操作失败'), res.ok);
         if (res.ok) loadPilot();
       }
       async function copyCode(code) {
@@ -849,40 +926,126 @@
       }
 
       function pilotPanel() {
+        const schools = pilot.schools || [];
+        const codes = pilot.codes || [];
+        const genSchool = schools.find((s) => s.code === pilot.gen.schoolCode);
+        const genRoom = genSchool ? Math.max(0, genSchool.quota - genSchool.issued) : 0;
         return h('div', [
-          h('div', { class: 'table-head' }, [h('h3', null, '试点名额')]),
+          h('div', { class: 'table-head' }, [h('h3', null, '试点学校')]),
+          pilot.error ? h('p', { style: 'color:var(--danger);font-size:13px;' }, pilot.error) : null,
           h('table', null, [
             h('thead', null, [h('tr', null, [
-              h('th', null, '学校'), h('th', null, '负责人'), h('th', null, '已用 / 名额')
+              h('th', null, '学校'), h('th', null, '代码'), h('th', null, '前缀'), h('th', null, '负责人'),
+              h('th', null, '已用 / 名额'), h('th', null, '未用码')
             ])]),
-            h('tbody', null, pilot.schools.length === 0
-              ? [h('tr', null, [h('td', { colspan: 3 }, '当前未开放试点')])]
-              : pilot.schools.map((s) => h('tr', { key: s.code }, [
+            h('tbody', null, schools.length === 0
+              ? [h('tr', null, [h('td', { colspan: 6 }, '当前未开放试点')])]
+              : schools.map((s) => h('tr', { key: s.code }, [
                   h('td', null, s.name),
+                  h('td', null, s.code),
+                  h('td', null, s.prefix || '—'),
                   h('td', null, s.rep_username || '—'),
-                  h('td', null, s.used + ' / ' + s.quota)
+                  h('td', null, s.used + ' / ' + s.quota),
+                  h('td', null, s.unused == null ? '—' : String(s.unused))
                 ])))
           ]),
-          pilot.schools.length ? h('div', { style: 'margin-top:20px;' }, [
-            h('label', null, '登记负责人（用户名，注册时生效）'),
-            h('div', { class: 'pwd-row', style: 'max-width:460px;' }, [
-              h('div', null, h('input', {
-                value: pilot.repUsername,
-                placeholder: '负责人用户名',
-                onInput: (e) => { pilot.repUsername = e.target.value; }
-              })),
-              h('button', { class: 'btn', type: 'button', onClick: saveRep }, '保存')
-            ])
+
+          schools.length ? h('div', { style: 'margin-top:22px;' }, [
+            h('label', { for: 'pilot-edit-school' }, '调整名额与负责人'),
+            h('div', { class: 'pilot-form-row' }, [
+              h('select', {
+                id: 'pilot-edit-school',
+                value: pilot.edit.code,
+                onChange: onEditSchoolChange
+              }, schools.map((s) => h('option', { key: s.code, value: s.code }, s.name + '（' + s.code + '）'))),
+              h('input', {
+                type: 'number', min: 1, max: 200,
+                value: pilot.edit.quota,
+                placeholder: '名额',
+                style: 'max-width:110px;',
+                onInput: (e) => { pilot.edit.quota = e.target.value; }
+              }),
+              h('input', {
+                value: pilot.edit.repUsername,
+                placeholder: '负责人用户名（留空即清空）',
+                onInput: (e) => { pilot.edit.repUsername = e.target.value; }
+              }),
+              h('button', { class: 'btn', type: 'button', onClick: savePilotSchool }, '保存')
+            ]),
+            h('p', { class: 'pilot-hint' },
+              '名额是该校可注册人数上限，也是邀请码总池上限；下调名额不能低于已发放或已使用的数量。'
+              + '负责人可提前登记，该用户名注册时自动带负责人标识。'),
+
+            h('label', { for: 'pilot-gen-school', style: 'margin-top:18px;' }, '生成邀请码'),
+            h('div', { class: 'pilot-form-row' }, [
+              h('select', {
+                id: 'pilot-gen-school',
+                value: pilot.gen.schoolCode,
+                onChange: (e) => { pilot.gen.schoolCode = e.target.value; }
+              }, schools.map((s) => h('option', { key: s.code, value: s.code },
+                s.name + '（还可生成 ' + Math.max(0, s.quota - s.issued) + ' 个）'))),
+              h('input', {
+                type: 'number', min: 1, max: 100,
+                value: pilot.gen.count,
+                placeholder: '数量',
+                style: 'max-width:110px;',
+                onInput: (e) => { pilot.gen.count = e.target.value; }
+              }),
+              h('button', { class: 'btn', type: 'button', onClick: generatePilotCodes }, '生成')
+            ]),
+            h('p', { class: 'pilot-hint' },
+              genRoom > 0
+                ? '当前学校还可生成 ' + genRoom + ' 个邀请码。'
+                : '当前学校邀请码已发满名额，如需更多请先上调名额。')
           ]) : null,
+
+          h('div', { class: 'table-head', style: 'margin-top:26px;' }, [
+            h('h3', null, '新增学校')
+          ]),
+          h('div', { class: 'pilot-form-row' }, [
+            h('input', {
+              value: pilot.create.code,
+              placeholder: '学校代码（如 hsefz）',
+              onInput: (e) => { pilot.create.code = e.target.value; }
+            }),
+            h('input', {
+              value: pilot.create.name,
+              placeholder: '学校名称',
+              onInput: (e) => { pilot.create.name = e.target.value; }
+            }),
+            h('input', {
+              value: pilot.create.prefix,
+              maxlength: 2,
+              placeholder: '前缀（2 位字母）',
+              style: 'max-width:150px;',
+              onInput: (e) => { pilot.create.prefix = e.target.value.toUpperCase(); }
+            }),
+            h('input', {
+              type: 'number', min: 1, max: 200,
+              value: pilot.create.quota,
+              placeholder: '名额',
+              style: 'max-width:110px;',
+              onInput: (e) => { pilot.create.quota = e.target.value; }
+            }),
+            h('input', {
+              value: pilot.create.repUsername,
+              placeholder: '负责人（可选）',
+              onInput: (e) => { pilot.create.repUsername = e.target.value; }
+            }),
+            h('button', { class: 'btn', type: 'button', onClick: createPilotSchool }, '创建并发放邀请码')
+          ]),
+          h('p', { class: 'pilot-hint' },
+            '创建时按名额一次性生成对应数量的邀请码；前缀留空则取学校代码前两位字母。'),
+
           h('div', { class: 'table-head', style: 'margin-top:26px;' }, [
             h('h3', null, '邀请码')
           ]),
           h('table', null, [
             h('thead', null, [h('tr', null, [
               h('th', null, '邀请码'), h('th', null, '学校'), h('th', null, '状态'),
-              h('th', null, '使用者'), h('th', null, '使用时间')
+              h('th', null, '使用者'), h('th', null, '使用时间'), h('th', null, '操作')
             ])]),
-            h('tbody', null, pilot.codes.map((c) => h('tr', { key: c.code }, [
+            h('tbody', null, codes.map((c) => h('tr', { key: c.code }, [
               h('td', null, h('button', {
                 class: 'btn ghost small',
                 type: 'button',
@@ -892,7 +1055,14 @@
               h('td', null, c.school_code),
               h('td', null, c.used_by ? '已使用' : '未使用'),
               h('td', null, c.used_by ? (c.used_by + (c.real_name ? '（' + c.real_name + '）' : '')) : '—'),
-              h('td', null, c.used_at ? String(c.used_at).slice(0, 16).replace('T', ' ') : '—')
+              h('td', null, c.used_at ? String(c.used_at).slice(0, 16).replace('T', ' ') : '—'),
+              h('td', null, c.used_by
+                ? '—'
+                : h('button', {
+                    class: 'btn ghost small',
+                    type: 'button',
+                    onClick: () => revokePilotCode(c.code)
+                  }, pilotArm.code === c.code ? '确认作废？' : '作废'))
             ])))
           ])
         ]);

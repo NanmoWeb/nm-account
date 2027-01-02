@@ -126,8 +126,13 @@ CREATE TABLE IF NOT EXISTS nm_school (
     name         VARCHAR(64) NOT NULL,      -- 展示名称，如 复旦附中
     quota        INTEGER     NOT NULL DEFAULT 10,
     rep_username VARCHAR(64),               -- 该校负责人用户名（如 Tigercrl）
+    prefix       VARCHAR(2),                -- 该校邀请码前缀（两位大写字母，如 FF）
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- 试点多校扩展（2027-01）：补邀请码前缀列，历史复旦附中沿用 FF
+ALTER TABLE nm_school ADD COLUMN IF NOT EXISTS prefix VARCHAR(2);
+UPDATE nm_school SET prefix = 'FF' WHERE code = 'fdfz' AND prefix IS NULL;
 
 CREATE TABLE IF NOT EXISTS nm_invite_code (
     code        VARCHAR(32) PRIMARY KEY,    -- 一次性邀请码，如 FF-XXXXXXXX
