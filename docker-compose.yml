@@ -30,6 +30,8 @@ services:
       # APP_SECRET: 请改成随机长串
     volumes:
       - appdata:/app/data
+      # 插件 jar（在 NanmoWeb/nm-account-plugins 构建后放入 ./plugins）；目录需先存在
+      - ./plugins:/app/plugins
     ports:
       - "8080:8080"
 

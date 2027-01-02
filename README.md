@@ -23,6 +23,7 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 - [快速开始](#快速开始)
 - [配置项](#配置项)
 - [数据模型](#数据模型)
+- [前端实现](#前端实现)
 - [HTTP 接口](#http-接口)
 - [注册流程](#注册流程)
 - [SSO / OAuth 接入](#sso--oauth-接入)
@@ -30,6 +31,7 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 - [部署](#部署)
 - [开发与 CI](#开发与-ci)
 - [目录结构](#目录结构)
+- [接手指南](#接手指南)
 
 ---
 
@@ -41,6 +43,8 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 - 个人中心自助改密；管理员可创建/删除账号
 - 注册要求真实姓名 + 证件号（借书证号含校验位规则），支持查重
 - 登录失败限流（同 IP + 用户名维度，阈值/锁定时长可在管理后台配置，默认 5 次锁定 15 分钟）
+- 注册成功后发放**申请查询码**（`NM-XXXXXXXX`），可在 `/status` 自助查询受理与审核状态（同 IP 每分钟 30 次）
+- 页面同时提供干净地址（`/login`、`/register`、`/admin`、`/profile`、`/status`），旧的 `*.html` 地址仍可用
 
 **OAuth 2.0 授权服务器**
 
@@ -53,7 +57,8 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 
 **插件与运营**
 
-- Java SPI + 独立 jar（`plugins/` 目录）装载，插件可单独打包、单独升级
+- Java SPI + 独立 jar（`plugins/` 目录）装载，插件可单独打包、单独升级；**单个插件初始化失败只会被跳过**
+  （宿主照常启动，`GET /api/plugins` 中标记为 `failed`，详情见启动日志）
 - 管理后台：用户管理（**所有列可勾选显示/隐藏**，创建账号可填学号）、插件清单、**OAuth 应用管理**、
   **人机验证配置**（Turnstile / Cap 可切换）、**外校试点名额**、登录失败限流
 - Cloudflare Turnstile 人机验证以插件形式接入注册前置守卫
@@ -130,14 +135,17 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 1. 扫描 `plugins/*.jar`（可用 `PLUGIN_DIR` 或 `plugin.dir` 覆盖），以宿主 ClassLoader 为父构建
    一个 `URLClassLoader`；
 2. 用 `ServiceLoader` 读取 `META-INF/services/com.nm.plugin.api.Plugin` 声明的实现；
-3. 每个插件 `init()` 时登记路由、扩展点、守卫；
+3. 为每个插件构建**独立的 `PluginContext`**，再调用 `init()` 登记路由、扩展点、守卫；
+   `init()` 抛异常时记录日志并跳过该插件（`OutOfMemoryError` 等不可恢复错误除外）；
 4. `PluginRouteConfiguration` 把所有路由汇总成单个 `RouterFunction` Bean 挂进 Spring MVC；
 5. `plugins/` 目录不存在或为空时，回退扫描 classpath（便于 IDE 内直接运行）。
 
 **边界与限制**
 
-- 插件在**启动期**装载，不支持运行时热插拔；新增插件需重启进程（保持实现简单的有意选择）。
-- 插件以同一个 `URLClassLoader` 加载，彼此共享类空间，因此插件间不能出现同名类冲突。
+- 插件在**启动期**装载，不支持运行时热插拔；新增/替换插件 jar 需重启进程（保持实现简单的有意选择）。
+- 所有插件共用同一个 `URLClassLoader`（仅 `PluginContext` 按插件隔离），因此**插件之间不能出现同名类**，
+  也不要在一个插件的 jar 里打入与宿主不同版本的同一依赖。
+- 升级插件时先删掉旧的 `nm-plugin-*.jar` 再放入新 jar：新旧同存时 `ServiceLoader` 可能加载到旧版本。
 - 能写 `plugins/` 目录即可执行代码 —— 部署时该目录应属主为应用用户、权限 `700`。
 - 插件接口发生变更时，需同步重新编译所有插件（本例 `PluginContext` 新增 `getSecretCipher()` 即属此类）。
 
@@ -145,9 +153,20 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 
 ## 快速开始
 
+本仓库只含**宿主与契约**，插件实现（`oauth` / `register` / `captcha` / `pilot`）在
+[NanmoWeb/nm-account-plugins](https://github.com/NanmoWeb/nm-account-plugins) 单独构建。
+没有任何插件时站点可以启动，但 `/api/register` 返回 `503`，也没有 `/oauth/**` 端点。
+
 ### 方式一：Docker Compose（含数据库）
 
 ```bash
+# 1) 先构建插件（需要 JDK 17 + Maven），把产出的 jar 放进本仓库的 plugins/
+git clone https://github.com/NanmoWeb/nm-account-plugins && cd nm-account-plugins
+mvn -DskipTests package
+# 产物：oauth/target/nm-plugin-oauth-*.jar、register/target/nm-plugin-register-*.jar、
+#       captcha/target/nm-plugin-captcha-*.jar、pilot/target/nm-plugin-pilot-*.jar
+
+# 2) 启动宿主 + 数据库（plugins/ 通过卷挂载进容器）
 docker compose up -d --build
 # 访问 http://localhost:8080
 ```
@@ -163,6 +182,7 @@ docker compose up -d --build
 createdb nm_account
 
 mvn -DskipTests package
+# 产物：nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar（插件 jar 需从插件仓库另行构建）
 
 DB_HOST=localhost DB_PORT=5432 DB_NAME=nm_account \
 DB_USER=nm DB_PASSWORD=你的密码 \
@@ -170,11 +190,11 @@ INIT_ADMIN_PASSWORD='一个强密码' \
 java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 ```
 
-启动后 `http://localhost:8080`。`schema.sql` 与 `data.sql` 在启动时幂等执行（建表 + 演示 OAuth 客户端），
+启动后 `http://localhost:8080`。`schema.sql` 由 `DatabaseInitializer` 在启动时幂等执行（建表 + 演示 OAuth 客户端），
 **不包含任何账号**。
 
-> 插件模块以 `provided` 参与编译，`mvn package` 会同时产出
-> `nm-account-plugin-*/target/nm-plugin-*.jar`，把它们放到 `plugins/` 下即可启用对应能力。
+> 插件 jar 放到运行目录的 `plugins/` 下（或用 `PLUGIN_DIR` 指定目录）后重启即可启用对应能力。
+> `plugins/` 目录不存在或为空时，`PluginManager` 会回退扫描 classpath（便于 IDE 内直接运行）。
 
 ---
 
@@ -191,6 +211,14 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `app.secret-key-file` | `${APP_DATA_DIR}/secret.key` | AES 密钥文件，首次启动自动生成（600 权限） |
 | `COOKIE_SECURE` | `true` | 会话 Cookie 的 `Secure`；本地 http 调试可设 `false` |
 | `PLUGIN_DIR` / `plugin.dir` | `plugins` | 插件 jar 目录 |
+| `REGISTER_COHORT` | `2029` | 借书证届数；级数 = 届数 − 3（`plugins.register.cohort`） |
+| `REGISTER_STUDENT_PREFIX` | `31010420083` | 学籍号固定前缀（`plugins.register.student-prefix`） |
+| `plugins.register.issuer` | 空 | OIDC issuer / discovery 端点前缀；留空则按 `X-Forwarded-Proto` + `X-Forwarded-Host` 推导，反向代理未透传时需固定 |
+| `plugins.oauth-server.token-ttl-hours` | `2` | OAuth 访问令牌 / `id_token` 有效期（小时） |
+| `plugins.pilot.max-per-minute` | `20` | 邀请码注册：同一 IP 每分钟最多提交次数 |
+
+> 登录限流阈值不在配置文件里，而是在管理后台「安全设置」修改，存于 `nm_setting`：
+> `security.login.max-failures`（默认 5）、`security.login.lock-minutes`（默认 15）、`security.login.window-minutes`（默认 15）。
 
 > ⚠️ `data/secret.key` 是 Turnstile secret 等密文的解密密钥，**必须随备份保留**。
 > 丢失或更换 `APP_SECRET` 会导致历史密文无法解密，需在管理后台重新保存相关配置。
@@ -201,7 +229,7 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 
 | 表 | 用途 | 关键约束 |
 |---|---|---|
-| `nm_user` | 账号 | `username` 唯一；`uq_nm_user_card_number` 保证证件号唯一；`student_no` 唯一（8 位派生学号，业务主键）；`gender` 记录性别 |
+| `nm_user` | 账号 | `username` 唯一；`uq_nm_user_card_number` 保证证件号唯一；`student_no` 唯一（8 位派生学号，业务主键）；`gender` 记录性别；`apply_code` 为注册申请查询码（唯一）；`school_id` / `is_rep` 供外校试点使用 |
 | `nm_class_roster` | 班级花名册 | 按 `(级数, 班级)` 记录男/女人数，用于校验学籍号末四位 |
 | `access_token` | 账号站会话令牌 | 7 天过期，登出即删 |
 | `nm_setting` | 通用键值配置（Turnstile sitekey/secret 等） | `*.secret` 以 AES-GCM 密文存储 |
@@ -212,11 +240,14 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `nm_school` | 外校试点学校 | `quota` 名额上限；`rep_username` 登记后，该用户名注册即置 `is_rep` |
 | `nm_invite_code` | 外校试点邀请码 | 全局唯一、一次性；核销写 `used_by / used_at`；格式 `[A-Z]{2}-[A-Z2-9]{8}` |
 
+> 所有表（含 `nm_school`、`nm_invite_code`）都由宿主的 `schema.sql` 建立，业务读写则分属不同模块：
+> `oauth_*` 由 `oauth` 插件使用，`nm_school` / `nm_invite_code` 由 `pilot` 插件使用。
+
 ---
 
 ## 前端实现
 
-- 页面为静态 HTML + **Vue 3**（`register.html` / `admin.html`），无打包步骤；
+- 页面为静态 HTML + **Vue 3**（`register.html` / `admin.html` / `status.html`，脚本在 `static/js/*-app.js`），无打包步骤；
 - Vue 使用**自托管运行时构建** `vendor/vue.runtime.global.prod.js`，页面用渲染函数（`h()`）
   而非模板字符串 —— 这样不需要 CSP 的 `unsafe-eval`；
 - 管理后台的「显示列」偏好保存在 `localStorage`（键 `nm.admin.userColumns`），
@@ -232,8 +263,9 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 | `POST` | `/api/logout` | 会话 | 退出并清除 Cookie |
 | `GET` | `/api/me` | 会话 | 当前用户资料 |
 | `POST` | `/api/me/password` | 会话 | 自助改密（校验旧密码，新密码 6–64 位） |
-| `POST` | `/api/register` | 公开 | 委托注册插件；依次执行守卫链；未装插件返回 `503` |
-| `GET` | `/api/plugins` | 公开 | 已加载插件清单 |
+| `POST` | `/api/register` | 公开 | 委托注册插件；依次执行守卫链；未装插件返回 `503`；成功时返回 `applyCode`（申请查询码） |
+| `GET` | `/api/registration/status?code=NM-XXXXXXXX` | 公开 | 凭查询码查询注册申请状态（提交后 5 分钟内为 `pending` 审核中，之后为 `approved` 已通过）；同 IP 每分钟 30 次 |
+| `GET` | `/api/plugins` | 公开 | 插件清单，`status` 为 `running` 或 `failed` |
 | `GET` | `/api/admin/users` | admin | 用户列表 |
 | `POST` | `/api/admin/users` | admin | 手动创建账号 |
 | `DELETE` | `/api/admin/users/{id}` | admin | 删除账号 |
@@ -272,14 +304,15 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 
 ### 页面
 
-| 路径 | 说明 |
+| 干净地址（旧地址） | 说明 |
 |---|---|
 | `/` | 首页 |
-| `/login.html` | 登录（支持 `?redirect=` 回跳） |
-| `/register.html` | 注册 |
-| `/profile.html` | 个人中心 |
-| `/admin.html` | 管理后台（需 admin；用户表列可勾选显示，偏好存 localStorage） |
-| `/oauth/callback.html` | OAuth 演示客户端回调页 |
+| `/login`（`/login.html`） | 登录（支持 `?redirect=` 回跳） |
+| `/register`（`/register.html`） | 注册 |
+| `/status`（`/status.html`） | 注册申请状态查询 |
+| `/profile`（`/profile.html`） | 个人中心 |
+| `/admin`（`/admin.html`） | 管理后台（需 admin；用户表列可勾选显示，偏好存 localStorage） |
+| `/oauth/callback.html` | OAuth 演示客户端回调页（由 `oauth` 插件提供） |
 
 ---
 
@@ -449,9 +482,11 @@ GitHub Actions（`.github/workflows/ci.yml`）：
 | Job | 内容 |
 |---|---|
 | `账号站构建 · Maven / JDK 17` | 编译打包宿主与契约模块，产出 core jar artifact |
-| `依赖漏洞扫描 · OSV` | 解析 fat jar 内 37 个依赖并比对 OSV 数据库，`HIGH` 及以上阻断 |
+| `依赖漏洞扫描 · OSV` | 下载上一步的 core jar，解析其依赖并比对 OSV 数据库，`HIGH` 及以上阻断 |
 
-Halo 插件的 Gradle 构建已随之迁移，CI 位于独立仓库。
+插件实现（`nm-account-plugins`）与 Halo 插件（Gradle）的 CI 分别位于各自仓库。
+依赖升级后若新扫出无法立即修复的漏洞，需在 `.osv-allowlist.json` 登记豁免并写明依据，
+复扫结论同步到 [SECURITY-AUDIT.md](SECURITY-AUDIT.md)。
 
 本地手工跑漏洞扫描：
 
@@ -470,17 +505,67 @@ nm-account/                      # 宿主仓库（账户站）
 ├── pom.xml                      # 父 POM：Spring Boot BOM + 版本覆盖
 ├── nm-account-plugin-api/       # 契约层（Plugin / PluginContext / 扩展点 / SecretCipher）
 ├── nm-account-core/             # 宿主：账户、会话、管理后台、插件装载、静态页面
+│   └── src/main/resources/static/   # 前端页面（Vue 3 运行时构建，无需打包）
 ├── docs/SSO.md                  # SSO 接入配置说明（含 PKCE / OIDC）
 ├── scripts/osv_scan.py          # 依赖漏洞扫描
 ├── .github/workflows/ci.yml     # CI
+├── .osv-allowlist.json          # OSV 豁免清单（须写明原因与失效条件）
 ├── SECURITY-AUDIT.md            # 安全审计报告
-├── DEPLOY.md                    # 部署与排错手册
-├── Dockerfile / docker-compose.yml
+├── DEPLOY.md                    # 部署与排错手册（二十余章，按踩坑顺序追加）
+├── TODO.md                      # 已完成事项与后续计划
+├── Dockerfile / docker-compose.yml / .dockerignore
+├── plugins/                     # 运行期放置插件 jar（*.jar 已 gitignore）
 └── data/                        # 运行时生成：配置加密密钥（不入库）
 ```
 
 **相关仓库**
 
-- 插件集合（OAuth / 注册 / Turnstile + SDK）：<https://github.com/NanmoWeb/nm-account-plugins>
-- Halo 注册门禁插件：<https://github.com/NanmoWeb/halo-plugin-oauth-register>
-  （OAuth 强制验证、账户对照表、控制台「工具」管理页；独立构建、独立发版）
+- 插件集合（OAuth / 注册 / 人机验证 / 外校试点 + SDK）：<https://github.com/NanmoWeb/nm-account-plugins>
+- Halo 插件（注册门禁 + 账号站登录）：<https://github.com/NanmoWeb/halo-plugin-oauth-register>
+  （注册前强制 OAuth 验证、用户中心「账号站绑定」页签、已绑定账号一键登录、控制台对照表管理页；
+  支持任意标准 OAuth 2.0 / OIDC 服务端；Gradle 独立构建、独立发版）
+
+---
+
+## 接手指南
+
+**先读什么**
+
+1. 本文「架构」「插件机制」两节，弄清「宿主 / 契约 / 插件」三层及其依赖方向；
+2. [DEPLOY.md](DEPLOY.md) 第二十章以后：插件拆分、学籍号规则、前端结构、人机验证等踩坑记录；
+3. [docs/SSO.md](docs/SSO.md)：第三方系统（含 Halo 插件）如何接入登录；
+4. [TODO.md](TODO.md)：已做的事与尚未做的事。
+
+**三个仓库的关系**
+
+```
+nm-account（宿主 + plugin-api 契约）  ←── 同源副本 ──  nm-account-plugins/sdk
+        │                                              │
+        │ 运行期从 plugins/ 装载                        ├─ oauth / register / captcha / pilot
+        ▼                                              └─ 各自产出 nm-plugin-*.jar
+nm-core.jar
+        ▲
+        │ OAuth 2.0 授权码流程
+halo-plugin-oauth-register（博客侧：注册门禁、账号绑定、一键登录）
+```
+
+- 改了 `nm-account-plugin-api` 的接口 → 在 `nm-account-plugins` 仓库执行
+  `./scripts/sync-sdk.sh ../nm-account` 同步 sdk，并**重新编译所有插件**；两边签名不一致会在运行时报
+  `AbstractMethodError`。
+
+**常用操作**
+
+| 想做什么 | 怎么做 |
+|---|---|
+| 本地跑起来 | `mvn -DskipTests package` → 启动 core jar；插件 jar 放 `plugins/` |
+| 加一个插件 | 在 `nm-account-plugins` 新建模块，实现 `Plugin` 并登记 `META-INF/services`；参考 `pilot` |
+| 改前端 | 直接改 `nm-account-core/src/main/resources/static/`，用渲染函数 `h()`，不要引入需要 `unsafe-eval` 的模板 |
+| 发版到线上 | 线上为 1Panel「Java 运行环境」，直接挂载宿主目录运行：替换 jar（及 `plugins/*.jar`）后重启容器 `NMAccount` |
+| 排查插件问题 | `GET /api/plugins` 看 `failed`，再到启动日志里搜 `插件 .* 初始化失败` |
+
+**容易踩的坑**
+
+- `data/secret.key`（或 `APP_SECRET`）丢失后，`*.secret` 配置将无法解密，**部署时不要删 `data/`**。
+- 升级插件时旧 jar 必须先删，否则 `ServiceLoader` 可能加载到旧版本。
+- Halo 侧手动替换插件 jar 时要保持原文件名（Halo 按文件名记录插件位置），改名会导致插件不被加载。
+- 容器内 DNS 异常（Halo 容器解析不了本站域名）时，重建容器即可刷新 Docker 的上游 DNS 配置。
