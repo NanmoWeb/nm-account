@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>管理后台 · NM Account</title>
-<link rel="stylesheet" href="/style.css?v=20261128-3">
+<link rel="stylesheet" href="/style.css?v=20270102-1">
 <style>
   .layout { display: flex; gap: 20px; }
   .side { width: 200px; flex: 0 0 200px; }
   .side .card { padding: 10px; }
-  .side a { display: block; padding: 10px 14px; border-radius: 6px; color: var(--text); font-size: 14px; }
+  .side a { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 6px; color: var(--text); font-size: 14px; }
   .side a.active, .side a:hover { background: #e8f0fe; color: var(--primary); }
   .main { flex: 1; min-width: 0; }
   .table-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
@@ -37,7 +37,7 @@
   .modal { width: 420px; max-width: 92vw; background: var(--bg, #fff); border-radius: 12px;
            padding: 28px 26px; box-shadow: 0 12px 40px rgba(0,0,0,.22); position: relative; }
   .modal h3 { margin: 0 0 18px; }
-  .modal .close { position: absolute; top: 14px; right: 16px; font-size: 18px; color: var(--muted);
+  .modal .close { display: inline-flex; align-items: center; justify-content: center; position: absolute; top: 14px; right: 16px; font-size: 18px; color: var(--muted);
                   cursor: pointer; background: none; border: none; padding: 4px; }
   .pwd-row { display: flex; gap: 10px; align-items: flex-end; }
   .pwd-row > div { flex: 1; }
@@ -57,6 +57,6 @@
 
 <script src="/app.js?v=20261224-2"></script>
 <script src="/vendor/vue.runtime.global.prod.js?v=20261128-3"></script>
-<script src="/js/admin-app.js?v=20261226-1"></script>
+<script src="/js/admin-app.js?v=20270102-1"></script>
 </body>
 </html>

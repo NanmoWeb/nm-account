@@ -40,8 +40,12 @@ th { color: var(--muted); font-weight: 500; }
 .toast { display: flex; align-items: center; gap: 8px; background: #202124; color: #fff;
   font-size: 14px; padding: 11px 20px; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.22);
   animation: toast-in .25s ease; max-width: 70vw; }
-.toast.toast-ok::before { content: '✓'; color: #81c995; font-weight: 700; }
-.toast.toast-err::before { content: '✕'; color: #f28b82; font-weight: 700; }
+.toast.toast-ok::before { content: ''; flex: none; width: 16px; height: 16px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2381c995' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat; }
+.toast.toast-err::before { content: ''; flex: none; width: 16px; height: 16px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f28b82' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E") center/contain no-repeat; }
 .toast.toast-hide { animation: toast-out .3s ease forwards; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(-10px); } }
+
+/* 内联线性图标 */
+.ico { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; }

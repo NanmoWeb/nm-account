@@ -2,6 +2,31 @@
 (function () {
   const { createApp, h, reactive, ref, computed, onMounted } = Vue;
 
+  /* Lucide 线性图标（与 Ginkgo 全站一致） */
+  const ICONS = {
+    plus: [['path', { d: 'M12 5v14' }], ['path', { d: 'M5 12h14' }]],
+    x: [['path', { d: 'M18 6 6 18' }], ['path', { d: 'M6 6l12 12' }]],
+    dice: [['rect', { x: '3', y: '3', width: '18', height: '18', rx: '3' }],
+      ['circle', { cx: '8.5', cy: '8.5', r: '1' }], ['circle', { cx: '15.5', cy: '8.5', r: '1' }],
+      ['circle', { cx: '12', cy: '12', r: '1' }], ['circle', { cx: '8.5', cy: '15.5', r: '1' }],
+      ['circle', { cx: '15.5', cy: '15.5', r: '1' }]],
+    user: [['path', { d: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2' }],
+      ['circle', { cx: '12', cy: '7', r: '4' }]],
+    package: [['path', { d: 'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z' }],
+      ['path', { d: 'm3.3 7 8.7 5 8.7-5' }], ['path', { d: 'M12 22V12' }]],
+    key: [['circle', { cx: '7.5', cy: '15.5', r: '5.5' }],
+      ['path', { d: 'm21 2-9.6 9.6' }], ['path', { d: 'm15.5 7.5 3 3L22 7l-3-3' }]],
+    shield: [['path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }]],
+    ticket: [['path', { d: 'M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z' }],
+      ['path', { d: 'M13 5v2' }], ['path', { d: 'M13 17v2' }], ['path', { d: 'M13 11v2' }]]
+  };
+  const icon = (name) => h('svg', {
+    class: 'ico', viewBox: '0 0 24 24', width: '16', height: '16',
+    fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8',
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'
+  }, ICONS[name].map(([tag, props]) => h(tag, props)));
+
+
   /** 用户表列定义：顺序即展示顺序；所有列均可勾选隐藏。 */
   const COLUMNS = [
     { key: 'id', label: 'ID' },
@@ -414,11 +439,11 @@
 
       /* ---------- 视图 ---------- */
 
-      const navItem = (key, label) => h('a', {
+      const navItem = (key, label, iconName) => h('a', {
         class: tab.value === key ? 'active' : '',
         href: 'javascript:void(0)',
         onClick: () => { tab.value = key; }
-      }, label);
+      }, [iconName ? icon(iconName) : null, label]);
 
       const msgLine = (state, text) => h('div', {
         class: 'msg ' + (state ? 'ok' : 'err'),
@@ -430,7 +455,7 @@
         return h('div', [
           h('div', { class: 'table-head' }, [
             h('h3', null, '用户管理'),
-            h('button', { class: 'btn', onClick: openCreate }, '➕ 创建账号')
+            h('button', { class: 'btn', onClick: openCreate }, [icon('plus'), ' 创建账号'])
           ]),
 
           // 列显示控制：全部列都可勾选
@@ -627,7 +652,7 @@
         return h('div', [
           h('div', { class: 'table-head' }, [
             h('h3', null, 'OAuth 应用'),
-            h('button', { class: 'btn', onClick: openClientModal }, '➕ 新建应用')
+            h('button', { class: 'btn', onClick: openClientModal }, [icon('plus'), ' 新建应用'])
           ]),
           h('p', { style: 'color:var(--muted);font-size:13px;margin:-4px 0 16px;' },
             '这些应用可以让用户用 NM Account 登录。客户端密钥只在创建或重置时显示一次，请立即保存。'),
@@ -673,7 +698,7 @@
           onClick: (e) => { if (e.target === e.currentTarget) clientModal.open = false; }
         }, [
           h('div', { class: 'modal' }, [
-            h('button', { class: 'close', title: '关闭', onClick: () => { clientModal.open = false; } }, '✕'),
+            h('button', { class: 'close', title: '关闭', onClick: () => { clientModal.open = false; } }, icon('x')),
             h('h3', null, '新建 OAuth 应用'),
 
             h('label', { for: 'client-id' }, '客户端 ID'),
@@ -765,7 +790,7 @@
               class: 'close',
               title: '关闭',
               onClick: () => { modal.open = false; }
-            }, '✕'),
+            }, icon('x')),
             h('h3', null, '创建账号'),
 
             h('label', { for: 'create-username' }, '用户名'),
@@ -785,7 +810,7 @@
                 placeholder: '6-64 位，可点击右侧自动生成',
                 onInput: (e) => { createForm.password = e.target.value; }
               })]),
-              h('button', { class: 'btn ghost', type: 'button', onClick: genPassword }, '🎲 随机生成')
+              h('button', { class: 'btn ghost', type: 'button', onClick: genPassword }, [icon('dice'), ' 随机生成'])
             ]),
 
             h('label', { for: 'create-realname' }, '真实姓名'),
@@ -892,11 +917,11 @@
         return h('div', { class: 'layout' }, [
           h('aside', { class: 'side' }, [
             h('div', { class: 'card' }, [
-              navItem('users', '👤 用户管理'),
-              navItem('plugins', '🧩 插件管理'),
-              navItem('clients', '🔑 OAuth 应用'),
-              navItem('pilot', '试点名额'),
-              navItem('settings', '🛡️ 安全设置')
+              navItem('users', '用户管理', 'user'),
+              navItem('plugins', '插件管理', 'package'),
+              navItem('clients', 'OAuth 应用', 'key'),
+              navItem('pilot', '试点名额', 'ticket'),
+              navItem('settings', '安全设置', 'shield')
             ])
           ]),
           h('section', { class: 'main' }, [
