@@ -18,6 +18,7 @@
       const pilot = reactive({ code: '' });
       const msg = reactive({ show: false, ok: false, text: '' });
       const done = reactive({ show: false, applyCode: '', copied: false });
+      const submitting = ref(false);
       const captchaReady = ref(false);
       const captchaBox = ref(null);
       // 人机验证：provider = turnstile | cap | none
@@ -156,6 +157,7 @@
       });
 
       async function submit() {
+        if (submitting.value) return;
         if (!/^[A-Za-z0-9_]{3,32}$/.test(form.username)) {
           return flash('用户名须为 3-32 位字母、数字或下划线', false);
         }
@@ -199,19 +201,31 @@
               gender: form.cardType === 'student' ? form.gender : null,
               turnstileToken: turnstileToken
             };
-        const res = await fetch(isPilot ? '/api/pilot/register' : '/api/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json().catch(() => ({ success: false, message: '注册失败，请稍后重试' }));
-        if (data.success) {
-          msg.show = false;
-          done.applyCode = data.applyCode || '';
-          done.show = true;
-        } else {
-          flash(data.message || '注册失败', false);
-          if (!isPilot && captchaReady.value) resetCaptcha();
+        submitting.value = true;
+        try {
+          const res = await fetch(isPilot ? '/api/pilot/register' : '/api/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json().catch(() => ({ success: false, message: '注册失败，请稍后重试' }));
+          if (data.success) {
+            msg.show = false;
+            done.applyCode = data.applyCode || '';
+            done.show = true;
+          } else {
+            const text = data.message || '注册失败';
+            if (text.includes('已被占用')) {
+              flash('该用户名已被占用。如果这是你刚刚提交过的申请，请点击下方「查询审批状态」查看进度；否则请更换用户名。', false);
+            } else {
+              flash(text, false);
+            }
+            if (!isPilot && captchaReady.value) resetCaptcha();
+          }
+        } catch (e) {
+          flash('网络异常，请稍后重试，不要重复提交', false);
+        } finally {
+          submitting.value = false;
         }
       }
 
@@ -285,7 +299,7 @@
             onInput: (e) => { pilot.code = e.target.value; }
           })),
           ...commonFields(),
-          h('button', { class: 'btn', type: 'submit' }, '注 册')
+          h('button', { class: 'btn', type: 'submit', disabled: submitting.value }, submitting.value ? '提交中…' : '注 册')
         ]);
       };
 
@@ -327,7 +341,7 @@
           style: captchaReady.value ? 'margin-top:14px;' : 'display:none;'
         }),
 
-        h('button', { class: 'btn', type: 'submit' }, '注 册')
+        h('button', { class: 'btn', type: 'submit', disabled: submitting.value }, submitting.value ? '提交中…' : '注 册')
       ]);
 
       return () => h('div', { class: 'auth-card reg-card' }, [
