@@ -26,14 +26,6 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
-        <!-- Jackson 2 仅运行期使用：plugins/ 目录下的旧插件（如 turnstile）编译于 Boot 3 时代，
-             直接引用 com.fasterxml.jackson.databind.ObjectMapper；宿主不带上它，插件会 NoClassDefFoundError。
-             插件仓库迁移到 Jackson 3 后可删除。版本由 Boot BOM 管理（jackson-2-bom）。 -->
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-            <scope>runtime</scope>
-        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>

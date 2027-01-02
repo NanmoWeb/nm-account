@@ -445,7 +445,7 @@ cd nm-account && mvn -DskipTests package
 cd nm-account-plugins && mvn -DskipTests package
 #   oauth/target/nm-plugin-oauth-1.2.0.jar
 #   register/target/nm-plugin-register-1.8.0.jar
-#   captcha/target/nm-plugin-captcha-2.1.0.jar
+#   captcha/target/nm-plugin-captcha-2.2.0.jar
 #   pilot/target/nm-plugin-pilot-1.0.0.jar
 ```
 
@@ -604,10 +604,11 @@ curl -s https://user.nmkangaroo.top/js/admin-app.js | grep -c 关键词
    → **`org.springframework.boot.webmvc.error.ErrorController`**（`FriendlyErrorController` 已改）。
    `org.springframework.boot.context.properties.bind.Binder` 仍在 `spring-boot` 核心包里，无需改。
 3. **默认 JSON 换成 Jackson 3**（`tools.jackson.*`，注解仍是 `com.fasterxml.jackson.annotation.*`）。
-   本项目的 JSON 均为 `Map` / `List` / record，不需要改代码；但 **Boot 3 时代编译的插件**（如 `turnstile`）
-   直接 import 了 Jackson 2 的 `ObjectMapper`，宿主因此显式加了运行期依赖
-   `com.fasterxml.jackson.core:jackson-databind`（版本由 BOM 管理，2.21.x）。
-   等 `nm-account-plugins` 改用 Jackson 3 后删除该依赖即可（`register` / `oauth` 插件不依赖 Jackson，不受影响）。
+   本项目的 JSON 均为 `Map` / `List` / record，不需要改代码；插件仓库已同步升级：
+   `nm-account-plugins` 父 POM 切到 Boot 4.2.1，`captcha` 插件从 Jackson 2 迁到 Jackson 3
+   （`tools.jackson.databind.json.JsonMapper` / `tools.jackson.databind.JsonNode`，版本 2.2.0）。
+   宿主因此**不再**保留 Jackson 2 运行期依赖；**2.1.0 及以前**的旧 `captcha` / `turnstile` jar 不可再直接用，
+   部署时务必先删旧 jar 再放 2.2.0（`oauth` / `register` 不依赖 Jackson，重新编译后版本号不变）。
 4. **Jackson 3 默认值变化**：对象属性按字母序输出、`java.util.Date` / `Timestamp` 改输出 ISO-8601 字符串
    （Boot 3 下 `created_at` 本就是 ISO 字符串，前端 `replace('T',' ')` 逻辑不变）。
    `FAIL_ON_UNKNOWN_PROPERTIES` 默认关闭，多余字段不再报 400。若需贴近 Boot 3 行为可设
@@ -623,5 +624,33 @@ curl -s https://user.nmkangaroo.top/js/admin-app.js | grep -c 关键词
    用镜像源 `docker.m.daocloud.io/library/postgres:16-alpine`），宿主 `DB_PORT=15432` 指向它，
    实测启动 10.6s、3 个旧插件（oauth / register / turnstile）全部加载、5 条路由正常，
    `/api/login`、`/api/me`、`/api/admin/users`、`/api/registration/status`、404 页与静态资源均正常。
-8. 现有插件 jar 仍是按 Spring 6.2 编译的，运行在 Spring 7.1 上 OK；但插件仓库最终需要
-   对着 Boot 4 重新编译发布（尤其改用 Jackson 3 后可去掉宿主的 Jackson 2 兼容依赖）。
+8. 插件仓库（`nm-account-plugins`）已同步升级到 Boot 4.2.1：`captcha` 2.2.0 换 Jackson 3，
+   `sdk/` 已用 `./scripts/sync-sdk.sh ../nm-account` 补齐 `AccountProvisioner` / `SessionAuth` 契约。
+   宿主已删除临时的 Jackson 2 运行期依赖，旧插件 jar 必须先换新。
+9. **线上构建与部署（远程执行，2027-01-02 实操）**：线上部署目录位于部署服务器（远程操作经
+   远程执行通道完成，不依赖本地网络直连）。容器 `NMAccount` 用 `--network host` 运行
+   `java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar --server.address=127.0.0.1 --server.port=6666`，
+   由本机反向代理对外暴露域名，数据库为宿主机 5432 上的 1Panel PostgreSQL。服务器可直连 GitHub 与
+   Maven Central，两个仓库均为 public，可直接在服务器上拉源码构建：
+
+   ```bash
+   mkdir -p /tmp/build && cd /tmp/build
+   git clone --depth 1 https://github.com/NanmoWeb/nm-account.git nm-account-src
+   git clone --depth 1 https://github.com/NanmoWeb/nm-account-plugins.git plugins-src
+   docker pull maven:3.9.9-eclipse-temurin-17
+   # 构建插件（每次只跑一个 maven 容器，小内存机器加 -Xmx512m）
+   docker run --rm -v /tmp/build/plugins-src:/src -w /src -v /tmp/build/m2:/root/.m2 \
+     -e MAVEN_OPTS="-Xmx512m -Xss512m" maven:3.9.9-eclipse-temurin-17 mvn -q -B -ntp -DskipTests package
+   # 构建宿主
+   docker run --rm -v /tmp/build/nm-account-src:/src -w /src -v /tmp/build/m2:/root/.m2 \
+     -e MAVEN_OPTS="-Xmx512m -Xss512m" maven:3.9.9-eclipse-temurin-17 mvn -q -B -ntp -DskipTests package
+   ```
+
+   部署：先备份当前 core jar 与全部 `plugins/*.jar` 到 `.backup-<时间>-<说明>/`；源码用 tar 同步并
+   **排除** `.git data .env .dbpass .admin-password plugins */target .backup-*`（漏了会删掉
+   `data/secret.key` / `.env`）；新 core jar 先 `install` 成同目录临时名再 `mv` 原子替换
+   （直接覆写会截断正在运行 JVM 打开的旧 inode）；`plugins/` 先删旧 `nm-plugin-*.jar` 再放新 jar
+   （四个插件：oauth / register / captcha / pilot）；最后 `docker restart NMAccount`。
+   验证：`docker logs` 应见 Boot 4.2.1 + 4 个插件共 18 条路由；`curl 127.0.0.1:6666/api/plugins`
+   与经反代域名核对版本号；再测 `/api/captcha/cap/challenge`、`/api/captcha/cap/redeem`（含非法 JSON，
+   验证 Jackson 3 读 JSON 路径）、各页面与安全响应头。本次实测启动约 4s，日志 0 ERROR。

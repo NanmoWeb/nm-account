@@ -149,9 +149,9 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 - 升级插件时先删掉旧的 `nm-plugin-*.jar` 再放入新 jar：新旧同存时 `ServiceLoader` 可能加载到旧版本。
 - 能写 `plugins/` 目录即可执行代码 —— 部署时该目录应属主为应用用户、权限 `700`。
 - 插件接口发生变更时，需同步重新编译所有插件（本例 `PluginContext` 新增 `getSecretCipher()` 即属此类）。
-- 宿主已升级到 Spring Boot 4（Spring Framework 7 / Jackson 3），旧插件 jar 仍可直接装载：宿主运行期
-  额外带了 Jackson 2（`com.fasterxml.jackson.core:jackson-databind`），供编译于 Boot 3 时代的插件
-  （如 `turnstile`）继续调用 `ObjectMapper`。插件仓库迁到 Jackson 3（`tools.jackson.*`）后即可移除。
+- 插件仓库已同步升级到 Spring Boot 4 / Jackson 3（`tools.jackson.*`，`captcha` 2.2.0），宿主**不再**
+  内置 Jackson 2；仍按 Boot 3 / Jackson 2 编译的旧插件（如 2.1.0 及以前的 `captcha`、旧 `turnstile`）
+  请先换成新 jar 再放入 `plugins/`，否则启动时会被隔离为 `failed`。
 
 ---
 
@@ -520,6 +520,7 @@ nm-account/                      # 宿主仓库（账户站）
 ├── TODO.md                      # 已完成事项与后续计划
 ├── Dockerfile / docker-compose.yml / .dockerignore
 ├── plugins/                     # 运行期放置插件 jar（*.jar 已 gitignore）
+├── assets/branding/             # 品牌素材：logo 抠图与各尺寸 favicon 源文件
 └── data/                        # 运行时生成：配置加密密钥（不入库）
 ```
 
@@ -583,4 +584,4 @@ halo-plugin-oauth-register（博客侧：注册门禁、账号绑定、一键登
 
 - ✅ 允许：个人、教育、研究等**非商业**用途下的使用、复制、修改、合并、发布与再分发（须保留版权声明与许可声明）。
 - ❌ 禁止：未经版权人书面许可的**任何商业用途**（含将本软件或其衍生作品作为付费 / 带广告的服务对外提供）。
-- 商业授权请联系版权人（`WJQ0411` / NanmoWeb）。
+- 商业授权请联系版权人 **NanmoWeb**。
