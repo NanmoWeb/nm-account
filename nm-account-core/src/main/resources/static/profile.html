@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>个人中心 · NM Account</title>
+<title>账号中心 · NM Account</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -13,67 +13,199 @@
 </header>
 
 <main class="container">
-  <div class="row">
-    <div class="card" style="max-width:340px; text-align:center;">
-      <div id="avatar" style="width:72px;height:72px;border-radius:50%;background:#7b1fa2;color:#fff;
-           font-size:32px;line-height:72px;margin:0 auto 14px;"></div>
-      <h2 id="p-username" style="font-size:20px;font-weight:500;"></h2>
-      <span class="badge user" id="p-role" style="margin-top:6px;display:inline-block;"></span>
+  <div class="page-head">
+    <div>
+      <h1>账号中心</h1>
+      <p>欢迎回来，看看你的账号近况吧。</p>
     </div>
-    <div style="flex:2.2;">
-      <div class="card">
-        <h3 style="margin-bottom:16px;">账号信息</h3>
-        <table>
-          <tr><th style="width:120px;">用户 ID</th><td id="p-id"></td></tr>
-          <tr><th>用户名</th><td id="p-username2"></td></tr>
-          <tr><th>真实姓名</th><td id="p-realname"></td></tr>
-          <tr><th>学号</th><td id="p-studentno"></td></tr>
-          <tr><th>角色</th><td id="p-role2"></td></tr>
-          <tr><th>注册时间</th><td id="p-created"></td></tr>
-        </table>
-      </div>
-      <div class="card" style="margin-top:18px;">
-        <h3 style="margin-bottom:10px;">修改密码</h3>
-        <label>当前密码</label>
-        <input id="pw-old" type="password" placeholder="输入当前密码" autocomplete="current-password">
-        <label>新密码</label>
-        <input id="pw-new" type="password" placeholder="6-64 位" autocomplete="new-password">
-        <label>确认新密码</label>
-        <input id="pw-new2" type="password" placeholder="再次输入新密码" autocomplete="new-password">
-        <div style="display:flex; gap:12px; align-items:center; margin-top:16px;">
-          <button class="btn" onclick="changePassword()">保存新密码</button>
-          <div class="msg" id="pw-msg" style="flex:1; margin:0;"></div>
+    <button type="button" class="nm-mini-btn" onclick="openNotifications()">通知中心 <span id="head-unread"></span></button>
+  </div>
+
+  <div class="nm-grid">
+    <!-- 身份卡 -->
+    <section class="nm-card span-8">
+      <div class="nm-identity">
+        <div class="nm-avatar" id="avatar"></div>
+        <div style="min-width:0; flex:1;">
+          <div class="nm-identity-name">
+            <span id="p-username"></span>
+            <span class="badge user" id="p-role"></span>
+          </div>
+          <div class="nm-identity-sub">
+            <span id="p-realname"></span> · <span id="p-studentno"></span>
+          </div>
         </div>
+        <a class="nm-mini-btn" href="#pw-card">修改密码</a>
       </div>
-      <div class="card" style="margin-top:18px;">
-        <h3 style="margin-bottom:10px;">安全设置</h3>
-        <p style="color:var(--muted);font-size:13px;">
-          更多安全能力（两步验证、登录设备管理等）规划中（可由插件扩展实现）。
-        </p>
-        <button class="btn ghost" style="margin-top:14px;" onclick="logout()">退出登录</button>
+    </section>
+
+    <!-- 安全概览 -->
+    <section class="nm-card span-4">
+      <div class="nm-card-head"><h3>安全概览</h3><span class="nm-pill ok" id="sec-status"></span></div>
+      <div class="nm-stat-row"><span>有效会话</span><b id="sec-sessions">0</b></div>
+      <div class="nm-stat-row"><span>已授权应用</span><b id="sec-apps">0</b></div>
+      <div class="nm-stat-row"><span>未读通知</span><b id="sec-unread">0</b></div>
+      <div class="nm-stat-row"><span>注册时间</span><b id="p-created"></b></div>
+    </section>
+
+    <!-- 修改密码 -->
+    <section class="nm-card span-4" id="pw-card">
+      <div class="nm-card-head"><h3>修改密码</h3></div>
+      <p class="nm-sub">建议定期更换密码，修改后其他设备需重新登录。</p>
+      <label>当前密码</label>
+      <input id="pw-old" type="password" placeholder="输入当前密码" autocomplete="current-password">
+      <label>新密码</label>
+      <input id="pw-new" type="password" placeholder="6-64 位" autocomplete="new-password">
+      <label>确认新密码</label>
+      <input id="pw-new2" type="password" placeholder="再次输入新密码" autocomplete="new-password">
+      <div style="display:flex; gap:12px; align-items:center; margin-top:16px;">
+        <button class="btn" onclick="changePassword()">保存新密码</button>
       </div>
-    </div>
+      <div class="msg" id="pw-msg"></div>
+    </section>
+
+    <!-- 登录记录 -->
+    <section class="nm-card span-4">
+      <div class="nm-card-head"><h3>登录记录</h3><span class="nm-sub">最近使用过账号的设备</span></div>
+      <div class="nm-list scroll" id="events-list"><div class="nm-empty">加载中…</div></div>
+    </section>
+
+    <!-- 在线设备与会话 -->
+    <section class="nm-card span-4">
+      <div class="nm-card-head"><h3>在线设备</h3><span class="nm-sub" id="sessions-count"></span></div>
+      <div class="nm-list scroll" id="sessions-list"><div class="nm-empty">加载中…</div></div>
+    </section>
+
+    <!-- 已授权应用 -->
+    <section class="nm-card span-5">
+      <div class="nm-card-head"><h3>已授权应用</h3><span class="nm-sub">通过本账号登录的第三方应用</span></div>
+      <div class="nm-list" id="apps-list"><div class="nm-empty">加载中…</div></div>
+    </section>
+
+    <!-- 最近通知 -->
+    <section class="nm-card span-7">
+      <div class="nm-card-head">
+        <h3>最近的通知</h3>
+        <button type="button" class="nm-link-btn" onclick="openNotifications()">查看全部 →</button>
+      </div>
+      <div class="nm-list" id="recent-notifs"><div class="nm-empty">加载中…</div></div>
+    </section>
+  </div>
+
+  <div class="nm-foot">
+    <span>© 2027 NM Account · 统一身份认证</span>
+    <button type="button" class="nm-link-btn" onclick="logout()">退出登录</button>
   </div>
 </main>
 
-<script src="/app.js?v=20261224-2"></script>
+<script src="/app.js?v=20270102-1"></script>
 <script>
+const esc = (s) => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const fmt = (iso) => {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '-' : d.toLocaleString('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+  });
+};
+const EVENT_LABEL = { login: '密码登录', oauth: '应用授权', failed: '登录失败' };
+
 (async () => {
-  const me = await fetchMe();
-  if (!me) { location.href = '/login.html'; return; }
-  initNavbar();
-  document.getElementById('avatar').textContent = me.username.substring(0,1).toUpperCase();
-  document.getElementById('p-username').textContent = me.username;
-  document.getElementById('p-username2').textContent = me.username;
-  document.getElementById('p-realname').textContent = me.real_name || '-';
-  document.getElementById('p-id').textContent = '#' + me.id;
-  document.getElementById('p-created').textContent = (me.created_at || '').replace('T',' ').substring(0,19);
-  document.getElementById('p-studentno').textContent = me.student_no || '-';
-  const roleText = me.role === 'admin' ? '管理员' : '学生';
-  document.getElementById('p-role').className = 'badge ' + (me.role || 'user');
-  document.getElementById('p-role').textContent = roleText;
-  document.getElementById('p-role2').textContent = roleText;
+  const res = await fetch('/api/me/dashboard');
+  if (!res.ok) { location.href = '/login.html'; return; }
+  const d = await res.json();
+  await initNavbar();
+
+  document.getElementById('avatar').textContent = (d.username || '?').substring(0, 1).toUpperCase();
+  document.getElementById('p-username').textContent = d.username;
+  document.getElementById('p-realname').textContent = d.real_name || '未填写姓名';
+  document.getElementById('p-studentno').textContent = d.student_no ? '学号 ' + d.student_no : '非学号账号';
+  document.getElementById('p-created').textContent = fmt(d.created_at);
+  const roleText = d.role === 'admin' ? '管理员' : '学生';
+  const roleEl = document.getElementById('p-role');
+  roleEl.className = 'badge ' + (d.role || 'user');
+  roleEl.textContent = roleText;
+
+  const unread = d.unread_notifications || 0;
+  document.getElementById('sec-status').textContent = '当前在线';
+  document.getElementById('sec-sessions').textContent = (d.sessions || []).length;
+  document.getElementById('sec-apps').textContent = (d.apps || []).length;
+  document.getElementById('sec-unread').textContent = unread;
+  document.getElementById('head-unread').textContent = unread ? `(${unread})` : '';
+
+  // 登录记录
+  const events = d.events || [];
+  document.getElementById('events-list').innerHTML = events.length ? events.map(e => `
+    <div class="nm-row">
+      <div class="nm-row-main">
+        <div class="nm-row-title">
+          ${esc(EVENT_LABEL[e.event_type] || e.event_type)}
+          <span class="nm-pill ${e.success ? 'ok' : 'warn'}">${e.success ? '成功' : '失败'}</span>
+          ${e.client_id ? `<span class="nm-pill muted">${esc(e.client_id)}</span>` : ''}
+        </div>
+        <div class="nm-row-desc">${esc(e.device || '未知设备')} · ${esc(e.browser || '')} · ${esc(e.ip || '未知 IP')}</div>
+      </div>
+      <div class="nm-row-side">${esc(fmt(e.created_at))}</div>
+    </div>`).join('') : '<div class="nm-empty">暂无登录记录</div>';
+
+  // 在线设备与会话
+  const sessions = d.sessions || [];
+  document.getElementById('sessions-count').textContent = `${sessions.length} 个有效会话`;
+  document.getElementById('sessions-list').innerHTML = sessions.length ? sessions.map(s => `
+    <div class="nm-row">
+      <div class="nm-row-main">
+        <div class="nm-row-title">
+          ${esc(s.device || '未知设备')}
+          ${s.current ? '<span class="nm-pill ok">当前设备</span>' : ''}
+        </div>
+        <div class="nm-row-desc">${esc(s.browser || '')} · ${esc(s.ip || '未知 IP')} · ${esc(s.client_name || 'NM Account')}</div>
+        <div class="nm-row-desc">授权于 ${esc(fmt(s.created_at))}</div>
+      </div>
+      <div class="nm-row-side">
+        ${s.current ? '<span class="nm-sub">本次会话</span>' : `<button type="button" class="nm-link-btn" onclick="revokeSession('${esc(s.sid)}', this)">结束</button>`}
+      </div>
+    </div>`).join('') : '<div class="nm-empty">暂无有效会话</div>';
+
+  // 已授权应用
+  const apps = d.apps || [];
+  document.getElementById('apps-list').innerHTML = apps.length ? apps.map(a => `
+    <div class="nm-row">
+      <div class="nm-row-main">
+        <div class="nm-row-title">${esc(a.client_name || a.client_id)}</div>
+        <div class="nm-row-desc">${esc(a.client_id)} · ${esc(a.scope || 'profile')}</div>
+      </div>
+      <div class="nm-row-side">${esc(fmt(a.last_authorized_at))}</div>
+    </div>`).join('') : '<div class="nm-empty">暂未授权第三方应用</div>';
+
+  // 最近通知
+  const notifs = (d.notifications && d.notifications.list) || [];
+  document.getElementById('recent-notifs').innerHTML = notifs.length ? notifs.map(n => `
+    <div class="nm-row">
+      <div class="nm-row-main">
+        <div class="nm-row-title">${esc(n.title)}${n.read_at ? '' : '<span class="nm-pill">未读</span>'}</div>
+        <div class="nm-row-desc">${esc((n.body || '').replace(/\n/g, ' · '))}</div>
+        <div class="nm-row-desc">${esc(n.source || 'NM Account')}</div>
+      </div>
+      <div class="nm-row-side">${esc(fmt(n.created_at))}</div>
+    </div>`).join('') : '<div class="nm-empty">暂无通知</div>';
 })();
+
+async function revokeSession(sid, btn) {
+  if (btn.dataset.ask !== '1') {
+    btn.dataset.ask = '1';
+    btn.textContent = '确认结束？';
+    setTimeout(() => {
+      if (btn.dataset.ask === '1') { btn.dataset.ask = ''; btn.textContent = '结束'; }
+    }, 4000);
+    return;
+  }
+  const res = await fetch('/api/me/sessions/' + encodeURIComponent(sid), { method: 'DELETE' });
+  const data = await res.json();
+  toast(data.message || (res.ok ? '已结束会话' : '操作失败'), res.ok);
+  if (res.ok) location.reload();
+}
 
 async function changePassword() {
   const oldPwd = document.getElementById('pw-old').value;
@@ -94,6 +226,7 @@ async function changePassword() {
   showMsg('pw-msg', data.message || data.error, res.ok && data.success !== false);
   if (res.ok && data.success) {
     ['pw-old', 'pw-new', 'pw-new2'].forEach(id => document.getElementById(id).value = '');
+    toast('密码修改成功');
   }
 }
 </script>

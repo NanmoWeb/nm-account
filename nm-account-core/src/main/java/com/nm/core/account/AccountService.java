@@ -35,14 +35,22 @@ public class AccountService {
     }
 
     public LoginResult login(String username, String password) {
+        return login(username, password, null, null);
+    }
+
+    /** 登录并签发核心会话令牌，同时记录 IP 与设备信息供会话管理展示。 */
+    public LoginResult login(String username, String password, String ip, String userAgent) {
         List<String> hashes = jdbc.queryForList(
                 "SELECT password_hash FROM nm_user WHERE username = ?", String.class, username);
         if (hashes.isEmpty() || !encoder.matches(password, hashes.get(0))) {
             return new LoginResult(false, null, username, "用户名或密码错误");
         }
         String token = UUID.randomUUID().toString().replace("-", "");
-        jdbc.update("INSERT INTO access_token(token, username, expires_at) VALUES (?,?, now() + interval '7 days')",
-                token, username);
+        SecurityService.DeviceInfo device = SecurityService.parseDevice(userAgent);
+        String ua = userAgent == null ? "" : userAgent.substring(0, Math.min(500, userAgent.length()));
+        jdbc.update("INSERT INTO access_token(token, username, expires_at, ip, user_agent, device, created_at) "
+                        + "VALUES (?,?, now() + interval '7 days', ?, ?, ?, now())",
+                token, username, ip, ua, device.device());
         return new LoginResult(true, token, username, "登录成功");
     }
 

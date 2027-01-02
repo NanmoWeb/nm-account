@@ -1,6 +1,7 @@
 package com.nm.core.account;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -27,14 +28,17 @@ public class AccountController {
 
     private final AccountService accounts;
     private final LoginRateLimiter rateLimiter;
+    private final SecurityService security;
 
     /** 是否给 Cookie 打 Secure 标记（本地 http 调试可用 COOKIE_SECURE=false 关闭）。 */
     private final boolean cookieSecure;
 
     public AccountController(AccountService accounts, LoginRateLimiter rateLimiter,
+                             SecurityService security,
                              @Value("${app.cookie-secure:true}") boolean cookieSecure) {
         this.accounts = accounts;
         this.rateLimiter = rateLimiter;
+        this.security = security;
         this.cookieSecure = cookieSecure;
     }
 
@@ -53,12 +57,15 @@ public class AccountController {
                             "登录失败次数过多，请在 " + Math.max(1, (seconds + 59) / 60) + " 分钟后再试"));
         }
 
-        AccountService.LoginResult result = accounts.login(req.username(), req.password());
+        String ua = request.getHeader("User-Agent");
+        AccountService.LoginResult result = accounts.login(req.username(), req.password(), clientIp, ua);
         if (!result.success()) {
             rateLimiter.recordFailure(clientIp, req.username());
+            security.recordLogin(req.username(), "failed", null, clientIp, ua, false, result.message());
             return ResponseEntity.status(401).body(Map.of("error", result.message()));
         }
         rateLimiter.reset(clientIp, req.username());
+        security.recordLogin(result.username(), "login", null, clientIp, ua, true, "密码登录");
 
         ResponseCookie cookie = sessionCookie(result.token(), 7 * 24 * 3600);
         return ResponseEntity.ok()
@@ -120,7 +127,68 @@ public class AccountController {
         if (username == null) {
             return ResponseEntity.status(401).body(Map.of("error", "未登录或会话已过期"));
         }
-        return ResponseEntity.ok(accounts.profile(username));
+        Map<String, Object> profile = new java.util.LinkedHashMap<>(accounts.profile(username));
+        profile.put("unread_notifications", security.unreadCount(username));
+        return ResponseEntity.ok(profile);
+    }
+
+    /** 账号中心仪表盘聚合数据。 */
+    @GetMapping("/me/dashboard")
+    public ResponseEntity<?> dashboard(HttpServletRequest request) {
+        String username = currentUser(request);
+        if (username == null) return ResponseEntity.status(401).body(Map.of("error", "未登录或会话已过期"));
+        Map<String, Object> data = new java.util.LinkedHashMap<>(accounts.profile(username));
+        data.put("unread_notifications", security.unreadCount(username));
+        data.putAll(security.dashboard(username, currentToken(request)));
+        return ResponseEntity.ok(data);
+    }
+
+    @GetMapping("/me/sessions")
+    public ResponseEntity<?> sessions(HttpServletRequest request) {
+        String username = currentUser(request);
+        if (username == null) return ResponseEntity.status(401).body(Map.of("error", "未登录或会话已过期"));
+        return ResponseEntity.ok(Map.of("list", security.sessions(username, currentToken(request))));
+    }
+
+    /** 撤销指定会话（sid 为令牌 8 位前缀，不含完整凭据）。 */
+    @DeleteMapping("/me/sessions/{sid}")
+    public ResponseEntity<?> revokeSession(@PathVariable String sid, HttpServletRequest request) {
+        String username = currentUser(request);
+        if (username == null) return ResponseEntity.status(401).body(Map.of("error", "未登录或会话已过期"));
+        boolean ok = security.revokeSession(username, sid);
+        return ResponseEntity.status(ok ? 200 : 404)
+                .body(Map.of("success", ok, "message", ok ? "已结束该会话" : "会话不存在或已失效"));
+    }
+
+    @GetMapping("/me/events")
+    public ResponseEntity<?> events(@RequestParam(defaultValue = "12") int limit,
+                                    HttpServletRequest request) {
+        String username = currentUser(request);
+        if (username == null) return ResponseEntity.status(401).body(Map.of("error", "未登录或会话已过期"));
+        return ResponseEntity.ok(Map.of("list", security.loginEvents(username, limit)));
+    }
+
+    @GetMapping("/me/notifications")
+    public ResponseEntity<?> notifications(@RequestParam(defaultValue = "false") boolean unread,
+                                           @RequestParam(defaultValue = "1") int page,
+                                           @RequestParam(defaultValue = "5") int size,
+                                           HttpServletRequest request) {
+        String username = currentUser(request);
+        if (username == null) return ResponseEntity.status(401).body(Map.of("error", "未登录或会话已过期"));
+        return ResponseEntity.ok(security.notifications(username, unread, page, size));
+    }
+
+    public record MarkReadRequest(List<Long> ids) {
+    }
+
+    @PostMapping("/me/notifications/read")
+    public ResponseEntity<?> markRead(@RequestBody(required = false) MarkReadRequest req,
+                                      HttpServletRequest request) {
+        String username = currentUser(request);
+        if (username == null) return ResponseEntity.status(401).body(Map.of("error", "未登录或会话已过期"));
+        int changed = security.markRead(username, req == null ? null : req.ids());
+        return ResponseEntity.ok(Map.of("success", true, "changed", changed,
+                "unread", security.unreadCount(username)));
     }
 
     public record ChangePasswordRequest(String oldPassword, String newPassword) {

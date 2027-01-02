@@ -140,3 +140,47 @@ CREATE INDEX IF NOT EXISTS idx_nm_invite_code_school ON nm_invite_code(school_co
 
 ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS school_id VARCHAR(32);
 ALTER TABLE nm_user ADD COLUMN IF NOT EXISTS is_rep    BOOLEAN NOT NULL DEFAULT false;
+
+-- ===== 登录记录与安全通知（2027-01）=====
+-- 登录事件：核心密码登录、OAuth 授权换令牌、失败尝试均留痕，供用户自查异常
+CREATE TABLE IF NOT EXISTS nm_login_event (
+    id          BIGSERIAL PRIMARY KEY,
+    username    VARCHAR(64)  NOT NULL,
+    event_type  VARCHAR(24)  NOT NULL,   -- login | oauth | failed
+    client_id   VARCHAR(64),             -- OAuth 客户端 ID
+    ip          VARCHAR(64),
+    user_agent  VARCHAR(512),
+    device      VARCHAR(64),
+    os          VARCHAR(64),
+    browser     VARCHAR(64),
+    success     BOOLEAN      NOT NULL DEFAULT true,
+    detail      VARCHAR(256),
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_nm_login_event_user_time
+    ON nm_login_event(username, created_at DESC);
+
+-- 通知中心：登录提醒与安全事件，按日期分组展示
+CREATE TABLE IF NOT EXISTS nm_notification (
+    id         BIGSERIAL PRIMARY KEY,
+    username   VARCHAR(64)  NOT NULL,
+    type       VARCHAR(32)  NOT NULL,    -- login_alert | security
+    title      VARCHAR(128) NOT NULL,
+    body       TEXT,
+    source     VARCHAR(128),
+    read_at    TIMESTAMPTZ,
+    created_at TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_nm_notification_user_time
+    ON nm_notification(username, created_at DESC);
+
+-- 会话令牌补齐设备与 IP 元数据（幂等，兼容已有行）
+ALTER TABLE access_token ADD COLUMN IF NOT EXISTS ip         VARCHAR(64);
+ALTER TABLE access_token ADD COLUMN IF NOT EXISTS user_agent VARCHAR(512);
+ALTER TABLE access_token ADD COLUMN IF NOT EXISTS device     VARCHAR(64);
+ALTER TABLE access_token ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE oauth_access_token ADD COLUMN IF NOT EXISTS ip         VARCHAR(64);
+ALTER TABLE oauth_access_token ADD COLUMN IF NOT EXISTS user_agent VARCHAR(512);
+ALTER TABLE oauth_access_token ADD COLUMN IF NOT EXISTS device     VARCHAR(64);
+ALTER TABLE oauth_access_token ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
