@@ -1,6 +1,6 @@
 # NM Account 部署注意事项
 
-> 编译产物：核心 `nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar`（Spring Boot 可执行 fat jar，约 22MB）  
+> 编译产物：核心 `nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar`（Spring Boot 可执行 fat jar，约 25MB）  
 > 与插件 `plugins/` 目录下的独立插件 jar（oauth / register / captcha / pilot）。
 
 ## 一、前置依赖
@@ -595,3 +595,33 @@ curl -s https://user.nmkangaroo.top/js/admin-app.js | grep -c 关键词
 
 **排查**：`GET /api/captcha/config` 应返回 `{"enabled":true,"provider":"cap","capEndpoint":"..."}`；
 浏览器控制台若报 CSP，先确认地址是否同源。
+
+## 二十八、升级 Spring Boot 4.2（从 3.5.16）
+
+1. **starter 更名**：`spring-boot-starter-web` → **`spring-boot-starter-webmvc`**（Boot 4 按模块拆分 starter），
+   `spring-boot-starter-jdbc` 不变；`spring-boot-maven-plugin` 版本随 `${spring-boot.version}`。
+2. **唯一编译错误**：`ErrorController` 换了包 —— `org.springframework.boot.web.servlet.error.ErrorController`
+   → **`org.springframework.boot.webmvc.error.ErrorController`**（`FriendlyErrorController` 已改）。
+   `org.springframework.boot.context.properties.bind.Binder` 仍在 `spring-boot` 核心包里，无需改。
+3. **默认 JSON 换成 Jackson 3**（`tools.jackson.*`，注解仍是 `com.fasterxml.jackson.annotation.*`）。
+   本项目的 JSON 均为 `Map` / `List` / record，不需要改代码；但 **Boot 3 时代编译的插件**（如 `turnstile`）
+   直接 import 了 Jackson 2 的 `ObjectMapper`，宿主因此显式加了运行期依赖
+   `com.fasterxml.jackson.core:jackson-databind`（版本由 BOM 管理，2.21.x）。
+   等 `nm-account-plugins` 改用 Jackson 3 后删除该依赖即可（`register` / `oauth` 插件不依赖 Jackson，不受影响）。
+4. **Jackson 3 默认值变化**：对象属性按字母序输出、`java.util.Date` / `Timestamp` 改输出 ISO-8601 字符串
+   （Boot 3 下 `created_at` 本就是 ISO 字符串，前端 `replace('T',' ')` 逻辑不变）。
+   `FAIL_ON_UNKNOWN_PROPERTIES` 默认关闭，多余字段不再报 400。若需贴近 Boot 3 行为可设
+   `spring.jackson.use-jackson2-defaults: true`（本次未设，按新默认值验证通过）。
+5. **BOM 覆盖全部作废**：Boot 4.2.1 自带 Tomcat 11.0.30 / Spring 7.1.1 / Spring Security 7.2.1 /
+   PostgreSQL 42.7.15 / Jackson 3.1.9（Jackson 2 为 2.21.9）/ Log4j API 2.26.1，均为上游最新补丁版，
+   父 POM 已删掉原来的 `tomcat.override.version` 等 5 组覆盖，只保留「如何显式覆盖」的注释说明。
+   注意 Tomcat 已是 **11.x**，不要再把 10.1.x 的覆盖版本贴回来（会把 Servlet 容器降级到不兼容版本）。
+6. **依赖漏洞**：`python3 scripts/osv_scan.py --jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar --fail-on HIGH`
+   对 46 个运行时依赖扫描为 **0 条记录**，`.osv-allowlist.json` 原有 7 条豁免（全是 3.5 / 6.2 分支旧版）
+   已全部清空。
+7. **验证方式**：本机无 PostgreSQL 时可用 podman 起 `postgres:16-alpine`（国内直连 Docker Hub 不通，
+   用镜像源 `docker.m.daocloud.io/library/postgres:16-alpine`），宿主 `DB_PORT=15432` 指向它，
+   实测启动 10.6s、3 个旧插件（oauth / register / turnstile）全部加载、5 条路由正常，
+   `/api/login`、`/api/me`、`/api/admin/users`、`/api/registration/status`、404 页与静态资源均正常。
+8. 现有插件 jar 仍是按 Spring 6.2 编译的，运行在 Spring 7.1 上 OK；但插件仓库最终需要
+   对着 Boot 4 重新编译发布（尤其改用 Jackson 3 后可去掉宿主的 Jackson 2 兼容依赖）。

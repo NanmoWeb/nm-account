@@ -338,3 +338,14 @@ CI 的「依赖漏洞扫描 · OSV」新扫出 6 条记录（Spring Framework 6.
 - **根因**：Spring 6.2 与 Boot 3.5 的公开线（6.2.19 / 3.5.16）已是最后一版，安全修复只进 Spring 7.0.9+ 与 Boot 4.0.10+；升级到 Spring 7 / Boot 4 时这 5 条自动消失。
 
 复扫结果：37 个运行时依赖共 7 条记录（含此前已豁免的 2 条），全部命中豁免清单，`--fail-on HIGH` 通过。
+
+---
+
+## 8. 2027-01-02 升级 Spring Boot 4.2.1 后复扫
+
+主版本升级：**Spring Boot 3.5.16 → 4.2.1**（Spring Framework 6.2.19 → 7.1.1、Spring Security 7.2.1、
+Tomcat Embed 10.1.62 → 11.0.30、Jackson 3.1.9（默认）+ Jackson 2.21.9（旧插件兼容）、Logback 1.6.8、
+PostgreSQL JDBC 42.7.15、Log4j API 2.26.1）。父 POM 中 5 组 BOM 覆盖已全部删除（Boot 4.2.1 自带即最新补丁版）。
+
+OSV 复扫结果：`scripts/osv_scan.py` 解析 46 个运行时依赖，**0 条漏洞记录**（`--fail-on HIGH` 直接通过）。
+第 7 节豁免清单中的 5 条（6.2.x / 3.5.x 分支）随升级全部消失，`.osv-allowlist.json` 的 `allow` 已清空。

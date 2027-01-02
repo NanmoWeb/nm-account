@@ -2,7 +2,7 @@
 
 模块化、可插件扩展的账户管理系统，同时作为 **OAuth 2.0 授权服务器（SSO 身份提供方）** 使用。
 
-- 后端：Java 17 + Spring Boot 3.5.16（Spring MVC 函数式路由）+ PostgreSQL
+- 后端：Java 17 + Spring Boot 4.2.1（Spring Framework 7.1 / Spring MVC 函数式路由 / Jackson 3）+ PostgreSQL
 - 前端：原生 HTML/CSS/JS 静态页面（无构建链），由核心模块直接托管
 - 特征：业务能力以插件形式装配，核心只保留账户与会话；OAuth、注册、人机验证、外校试点均为可拆卸插件
 
@@ -32,6 +32,7 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 - [开发与 CI](#开发与-ci)
 - [目录结构](#目录结构)
 - [接手指南](#接手指南)
+- [开源协议](#开源协议)
 
 ---
 
@@ -148,6 +149,9 @@ Halo 注册门禁插件            → https://github.com/NanmoWeb/halo-plugin-o
 - 升级插件时先删掉旧的 `nm-plugin-*.jar` 再放入新 jar：新旧同存时 `ServiceLoader` 可能加载到旧版本。
 - 能写 `plugins/` 目录即可执行代码 —— 部署时该目录应属主为应用用户、权限 `700`。
 - 插件接口发生变更时，需同步重新编译所有插件（本例 `PluginContext` 新增 `getSecretCipher()` 即属此类）。
+- 宿主已升级到 Spring Boot 4（Spring Framework 7 / Jackson 3），旧插件 jar 仍可直接装载：宿主运行期
+  额外带了 Jackson 2（`com.fasterxml.jackson.core:jackson-databind`），供编译于 Boot 3 时代的插件
+  （如 `turnstile`）继续调用 `ObjectMapper`。插件仓库迁到 Jackson 3（`tools.jackson.*`）后即可移除。
 
 ---
 
@@ -502,13 +506,14 @@ python3 scripts/osv_scan.py --jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.
 
 ```
 nm-account/                      # 宿主仓库（账户站）
-├── pom.xml                      # 父 POM：Spring Boot BOM + 版本覆盖
+├── pom.xml                      # 父 POM：Spring Boot 4 BOM（+ 按需版本覆盖位）
 ├── nm-account-plugin-api/       # 契约层（Plugin / PluginContext / 扩展点 / SecretCipher）
 ├── nm-account-core/             # 宿主：账户、会话、管理后台、插件装载、静态页面
 │   └── src/main/resources/static/   # 前端页面（Vue 3 运行时构建，无需打包）
 ├── docs/SSO.md                  # SSO 接入配置说明（含 PKCE / OIDC）
 ├── scripts/osv_scan.py          # 依赖漏洞扫描
 ├── .github/workflows/ci.yml     # CI
+├── LICENSE                      # MIT Non-Commercial（MIT-NC）
 ├── .osv-allowlist.json          # OSV 豁免清单（须写明原因与失效条件）
 ├── SECURITY-AUDIT.md            # 安全审计报告
 ├── DEPLOY.md                    # 部署与排错手册（二十余章，按踩坑顺序追加）
@@ -569,3 +574,13 @@ halo-plugin-oauth-register（博客侧：注册门禁、账号绑定、一键登
 - 升级插件时旧 jar 必须先删，否则 `ServiceLoader` 可能加载到旧版本。
 - Halo 侧手动替换插件 jar 时要保持原文件名（Halo 按文件名记录插件位置），改名会导致插件不被加载。
 - 容器内 DNS 异常（Halo 容器解析不了本站域名）时，重建容器即可刷新 Docker 的上游 DNS 配置。
+
+---
+
+## 开源协议
+
+本项目采用 **MIT Non-Commercial License（MIT-NC，MIT 非商业许可）**，见 [LICENSE](LICENSE)。
+
+- ✅ 允许：个人、教育、研究等**非商业**用途下的使用、复制、修改、合并、发布与再分发（须保留版权声明与许可声明）。
+- ❌ 禁止：未经版权人书面许可的**任何商业用途**（含将本软件或其衍生作品作为付费 / 带广告的服务对外提供）。
+- 商业授权请联系版权人（`WJQ0411` / NanmoWeb）。
