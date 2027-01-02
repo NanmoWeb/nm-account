@@ -443,7 +443,7 @@ cd nm-account && mvn -DskipTests package
 
 # 2) 插件（独立仓库，自带同源 sdk 副本，可单独构建）
 cd nm-account-plugins && mvn -DskipTests package
-#   oauth/target/nm-plugin-oauth-1.2.0.jar
+#   oauth/target/nm-plugin-oauth-1.3.0.jar
 #   register/target/nm-plugin-register-1.8.0.jar
 #   captcha/target/nm-plugin-captcha-2.2.0.jar
 #   pilot/target/nm-plugin-pilot-1.0.0.jar

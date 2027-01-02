@@ -4,37 +4,50 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>登录 · NM Account</title>
-<link rel="stylesheet" href="/style.css">
-<style>
-  body { background: #fff; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-  .login-card { width: 400px; max-width: 92vw; padding: 44px 40px; border: 1px solid var(--border);
-                border-radius: 8px; text-align: center; }
-  .login-card .logo { font-size: 24px; font-weight: 600; color: var(--primary); margin-bottom: 6px; }
-  .login-card .sub { color: var(--muted); font-size: 15px; margin-bottom: 26px; }
-  .login-card input { text-align: left; margin-bottom: 4px; }
-  .login-card .btn { width: 100%; margin-top: 20px; }
-  .login-card .alt { margin-top: 22px; font-size: 13px; color: var(--muted); }
-  .login-card .alt-actions { display: flex; gap: 10px; margin-top: 12px; }
-  .login-card .alt-actions .btn { width: auto; flex: 1; margin-top: 0; padding: 10px 0; }
-</style>
+<link rel="icon" href="/img/favicon.ico">
+<script src="/theme.js?v=20270102-1"></script>
+<link rel="stylesheet" href="/style.css?v=20270102-1">
 </head>
 <body>
-<div class="login-card">
-  <div class="logo">NM Account</div>
-  <div class="sub">登录您的账号</div>
-  <form onsubmit="return doLogin(event)">
-    <input id="username" placeholder="用户名" value="" autocomplete="username" required>
-    <input id="password" type="password" placeholder="密码" autocomplete="current-password" required>
-    <button class="btn" type="submit">登 录</button>
-  </form>
-  <div class="msg" id="msg" style="text-align:left"></div>
-  <div class="alt">还没有账号？</div>
-  <div class="alt-actions">
-    <a class="btn ghost" href="/register.html">立即注册</a>
-    <a class="btn ghost" href="/status">查询审批状态</a>
+<div class="auth-page">
+  <a class="back-home" href="/">← 返回主页</a>
+  <div class="theme-corner" data-theme-switcher></div>
+  <div class="auth-shell">
+    <aside class="auth-brand">
+      <div class="brand-head">
+        <img class="brand-mark" src="/img/nm-mark-256.png" alt="">
+        <span class="brand-name">NM Account</span>
+      </div>
+      <div class="brand-copy">
+        <h2>一个账号，畅行所有应用</h2>
+        <p>模块化的统一账号系统，支持登录、注册与第三方应用授权。</p>
+      </div>
+      <ul class="brand-features">
+        <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>单点登录，一次身份认证</li>
+        <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>OAuth 2.0 / OIDC 标准授权</li>
+        <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>插件化扩展，按需装配能力</li>
+      </ul>
+      <div class="brand-foot">NM Account · 统一身份认证</div>
+    </aside>
+    <main class="auth-panel">
+      <div class="auth-card">
+        <h1 class="auth-title">登录您的账号</h1>
+        <p class="auth-sub">使用 NM Account 继续</p>
+        <form onsubmit="return doLogin(event)">
+          <input id="username" placeholder="用户名" value="" autocomplete="username" required>
+          <input id="password" type="password" placeholder="密码" autocomplete="current-password" required>
+          <button class="btn" type="submit">登 录</button>
+        </form>
+        <div class="msg" id="msg"></div>
+        <div class="alt">还没有账号？</div>
+        <div class="alt-actions">
+          <a class="btn ghost" href="/register.html">立即注册</a>
+          <a class="btn ghost" href="/status">查询审批状态</a>
+        </div>
+      </div>
+    </main>
   </div>
 </div>
-
 <script src="/app.js?v=20270102-1"></script>
 <script>
 async function doLogin(e) {

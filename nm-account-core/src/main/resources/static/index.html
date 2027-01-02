@@ -4,24 +4,48 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NM Account · 账号中心</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/img/favicon.ico">
+<script src="/theme.js?v=20270102-1"></script>
+<link rel="stylesheet" href="/style.css?v=20270102-1">
 </head>
 <body>
 <header class="navbar">
   <a class="logo" href="/">NM Account</a>
-  <nav id="nav-right"></nav>
+  <div class="navbar-right">
+    <div data-theme-switcher></div>
+    <nav id="nav-right"></nav>
+  </div>
 </header>
 
 <main class="container">
-  <div class="card" style="text-align:center; padding:56px 26px;">
-    <h1 style="font-size:30px; font-weight:500; margin-bottom:14px;">一个账号，畅行所有应用</h1>
-    <p style="color:var(--muted); font-size:15px; margin-bottom:28px;">
-      NM Account 是模块化的统一账号系统，支持登录、注册与第三方应用授权。
-    </p>
-    <div id="cta"></div>
-  </div>
+  <section class="card hero">
+    <img class="hero-mark" src="/img/nm-mark-256.png" alt="">
+    <span class="eyebrow">统一身份认证</span>
+    <h1>一个账号，畅行所有应用</h1>
+    <p>NM Account 是模块化的统一账号系统，支持登录、注册与第三方应用授权。</p>
+    <div id="cta" class="hero-actions"></div>
+  </section>
+
+  <section class="feature-grid" aria-label="核心能力">
+    <article class="card feature-card">
+      <div class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg></div>
+      <h3>单点登录</h3>
+      <p>一次登录即可访问接入 NM Account 的全部应用，无需重复输入密码。</p>
+    </article>
+    <article class="card feature-card">
+      <div class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
+      <h3>标准授权</h3>
+      <p>OAuth 2.0 与 OIDC 授权端点，兼容第三方客户端安全接入。</p>
+    </article>
+    <article class="card feature-card">
+      <div class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></div>
+      <h3>插件化扩展</h3>
+      <p>注册、人机验证、外校试点均以插件装配，按需启用，不影响核心。</p>
+    </article>
+  </section>
 </main>
 
+<footer class="site-foot">NM Account · 统一身份认证</footer>
 <script src="/app.js?v=20270102-1"></script>
 <script>
 (async () => {

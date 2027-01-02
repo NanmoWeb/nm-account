@@ -46,9 +46,9 @@
         }
       }
 
-      return () => h('div', { class: 'status-card' }, [
-        h('h1', null, '查询审批状态'),
-        h('p', { class: 'sub' }, '凭注册申请 ID 查询你的注册申请审核进度'),
+      return () => h('div', { class: 'auth-card status-card' }, [
+        h('h1', { class: 'auth-title' }, '查询审批状态'),
+        h('p', { class: 'auth-sub' }, '凭注册申请 ID 查询你的注册申请审核进度'),
 
         h('form', { onSubmit: (e) => { e.preventDefault(); query(); } }, [
           h('label', null, '注册申请 ID'),

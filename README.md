@@ -255,7 +255,42 @@ java -jar nm-account-core/target/nm-core-1.0.0-SNAPSHOT.jar
 - Vue 使用**自托管运行时构建** `vendor/vue.runtime.global.prod.js`，页面用渲染函数（`h()`）
   而非模板字符串 —— 这样不需要 CSP 的 `unsafe-eval`；
 - 管理后台的「显示列」偏好保存在 `localStorage`（键 `nm.admin.userColumns`），
-  至少保留一列，避免出现空表。
+  至少保留一列，避免出现空表；
+- 视觉保持 Material 简约风格：默认主题的 token 值与改版前一致（主色 `#1a73e8`、卡片圆角 10px、
+  按钮/输入框 6px、Roboto / PingFang 字体栈），品牌素材位于 `static/img/`。
+
+### 主题系统（`window.NMTheme`）
+
+主题由 `static/theme.js` 统一定义、获取与切换，样式通过 CSS 变量 `--nm-*` 消费：
+
+- **内置主题**：`default`（简约蓝，默认）、`brand`（南模绛红）、`dark`（深色）；
+  token 分 `colors` / `fonts` / `radii` / `spacing` / `shadows` / `motion` / `layout` 七组，
+  如 `colors.primary` → `--nm-color-primary`、`radii.lg` → `--nm-radius-lg`、`spacing.4` → `--nm-spacing-4`；
+- **接口**：
+  - `NMTheme.list()`：列出已注册主题摘要；
+  - `NMTheme.get(id)` / `NMTheme.tokens(id)`：获取完整主题配置 / token 树（未覆盖项继承 default）；
+  - `NMTheme.value(path, id?)` / `NMTheme.varName(path)`：读取当前主题某个 token / 对应 CSS 变量名；
+  - `NMTheme.current()`：当前主题 id；
+  - `NMTheme.set(id)`（别名 `apply`）：切换主题并持久化到 `localStorage['nm.theme']`，写入内联 CSS 变量；
+  - `NMTheme.register(def)`：注册或覆盖主题，返回解析后的配置；
+  - `NMTheme.onChange(fn)`：订阅切换事件；`NMTheme.mount(el)`：手动挂载切换控件；
+- **接入方式**：页面 `<head>` 同步引入 `/theme.js`，CSS 全部使用 `--nm-*`（旧变量 `--primary` 等保留为别名）；
+  任意 `[data-theme-switcher]` 容器会自动挂载主题切换控件；URL 加 `?theme=brand` 可临时预览指定主题（不落盘）；
+- **扩展示例**：
+
+  ```js
+  NMTheme.register({
+    id: 'high-contrast', name: '高对比度', mode: 'light',
+    tokens: {
+      colors: { primary: '#0b57d0', border: '#5f6368' },
+      radii: { lg: '8px' },
+      spacing: { 4: '14px' }
+    }
+  });
+  ```
+
+- **已接入范围**：登录 / 注册 / 状态查询（左品牌区 + 右表单分栏，移动端折叠）、首页、个人中心、
+  管理后台、错误页、OAuth 授权确认页（oauth 插件 1.3.0+，右上角同步切换控件）。
 
 ## HTTP 接口
 
@@ -510,6 +545,9 @@ nm-account/                      # 宿主仓库（账户站）
 ├── nm-account-plugin-api/       # 契约层（Plugin / PluginContext / 扩展点 / SecretCipher）
 ├── nm-account-core/             # 宿主：账户、会话、管理后台、插件装载、静态页面
 │   └── src/main/resources/static/   # 前端页面（Vue 3 运行时构建，无需打包）
+│       ├── style.css            # 设计系统与默认主题 token（--nm-*）
+│       ├── theme.js             # 主题接口 NMTheme（定义 / 获取 / 切换 / 注册主题）
+│       └── img/                 # 品牌 mark 与 favicon
 ├── docs/SSO.md                  # SSO 接入配置说明（含 PKCE / OIDC）
 ├── scripts/osv_scan.py          # 依赖漏洞扫描
 ├── .github/workflows/ci.yml     # CI
@@ -565,7 +603,7 @@ halo-plugin-oauth-register（博客侧：注册门禁、账号绑定、一键登
 |---|---|
 | 本地跑起来 | `mvn -DskipTests package` → 启动 core jar；插件 jar 放 `plugins/` |
 | 加一个插件 | 在 `nm-account-plugins` 新建模块，实现 `Plugin` 并登记 `META-INF/services`；参考 `pilot` |
-| 改前端 | 直接改 `nm-account-core/src/main/resources/static/`，用渲染函数 `h()`，不要引入需要 `unsafe-eval` 的模板 |
+| 改前端 | 直接改 `nm-account-core/src/main/resources/static/`，用渲染函数 `h()`，不要引入需要 `unsafe-eval` 的模板；样式走 `--nm-*` token，主题通过 `NMTheme` 扩展 |
 | 发版到线上 | 线上为 1Panel「Java 运行环境」，直接挂载宿主目录运行：替换 jar（及 `plugins/*.jar`）后重启容器 `NMAccount` |
 | 排查插件问题 | `GET /api/plugins` 看 `failed`，再到启动日志里搜 `插件 .* 初始化失败` |
 

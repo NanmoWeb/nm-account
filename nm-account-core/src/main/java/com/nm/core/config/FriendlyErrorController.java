@@ -120,27 +120,32 @@ public class FriendlyErrorController implements ErrorController {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>%d · NM Account</title>
+<link rel="icon" href="/img/favicon.ico">
+<script src="/theme.js?v=20270102-1"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0;
       font-family: Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
   body { min-height: 100vh; display: flex; align-items: center; justify-content: center;
-         background: #f6f8fa; color: #202124; padding: 24px; }
-  .card { width: 480px; max-width: 100%%; background: #fff; border: 1px solid #e6e8eb;
-          border-radius: 12px; padding: 40px 36px; text-align: center;
-          box-shadow: 0 8px 28px rgba(32,33,36,.06); }
-  .code { font-size: 56px; font-weight: 600; color: #1a73e8; line-height: 1; letter-spacing: 1px; }
+         background: var(--nm-color-bg, #f6f8fa); color: var(--nm-color-text, #202124); padding: 24px; }
+  .card { width: 480px; max-width: 100%%; background: var(--nm-color-surface, #fff);
+          border: 1px solid var(--nm-color-border, #e6e8eb);
+          border-radius: var(--nm-radius-xl, 12px); padding: 40px 36px; text-align: center;
+          box-shadow: var(--nm-shadow-sm, 0 8px 28px rgba(32,33,36,.06)); }
+  .code { font-size: 56px; font-weight: 600; color: var(--nm-color-primary, #1a73e8); line-height: 1; letter-spacing: 1px; }
   h1 { font-size: 18px; font-weight: 500; margin: 18px 0 8px; }
-  p.sub { font-size: 14px; color: #5f6368; }
-  .btn { display: inline-block; margin-top: 24px; padding: 10px 26px; border-radius: 6px;
-         background: #1a73e8; color: #fff; text-decoration: none; font-size: 14px; }
-  .btn:hover { background: #1765cc; }
-  .meta { margin-top: 22px; padding-top: 16px; border-top: 1px solid #f0f1f2;
-          font-size: 12px; color: #80868b; text-align: left; }
-  .meta span { display: inline-block; width: 56px; color: #9aa0a6; }
-  .meta code { color: #5f6368; word-break: break-all; }
+  p.sub { font-size: 14px; color: var(--nm-color-text-muted, #5f6368); }
+  .btn { display: inline-block; margin-top: 24px; padding: 10px 26px; border-radius: var(--nm-radius-sm, 6px);
+         background: var(--nm-color-primary, #1a73e8); color: var(--nm-color-on-primary, #fff);
+         text-decoration: none; font-size: 14px; }
+  .btn:hover { background: var(--nm-color-primary-hover, #1765cc); }
+  .meta { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--nm-color-border-subtle, #f0f1f2);
+          font-size: 12px; color: var(--nm-color-text-faint, #80868b); text-align: left; }
+  .meta span { display: inline-block; width: 56px; color: var(--nm-color-text-muted, #9aa0a6); }
+  .meta code { color: var(--nm-color-text-muted, #5f6368); word-break: break-all; }
 </style>
 </head>
 <body>
+  <div class="theme-corner" data-theme-switcher></div>
   <div class="card">
     <div class="code">%d</div>
     <h1>%s</h1>

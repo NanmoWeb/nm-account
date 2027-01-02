@@ -4,57 +4,22 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>管理后台 · NM Account</title>
+<link rel="icon" href="/img/favicon.ico">
+<script src="/theme.js?v=20270102-1"></script>
 <link rel="stylesheet" href="/style.css?v=20270102-1">
-<style>
-  .layout { display: flex; gap: 20px; }
-  .side { width: 200px; flex: 0 0 200px; }
-  .side .card { padding: 10px; }
-  .side a { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 6px; color: var(--text); font-size: 14px; }
-  .side a.active, .side a:hover { background: #e8f0fe; color: var(--primary); }
-  .main { flex: 1; min-width: 0; }
-  .table-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-  .table-head h3 { margin: 0; }
-
-  /* 列显示控制 */
-  .col-toggle { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
-  .col-toggle-label { color: var(--muted); font-size: 13px; }
-  .col-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0;
-              padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px;
-              font-size: 13px; cursor: pointer; user-select: none;
-              flex: 0 0 auto; white-space: nowrap; }
-  /* 全局 input 是 width:100% + 内边距，放在胶囊里会把宽度撑成圆形，这里必须复位 */
-  .col-chip input { width: auto; height: auto; padding: 0; margin: 0; flex: 0 0 auto; }
-  .col-chip.on { border-color: var(--primary); color: var(--primary); background: #e8f0fe; }
-
-  .btn.small { padding: 5px 12px; font-size: 12.5px; }
-  .badge.ok { background: #e6f4ea; color: var(--ok); }
-  .badge.err { background: #fdecea; color: #c5221f; }
-
-  /* 创建账号弹窗 */
-  .modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none;
-                align-items: center; justify-content: center; z-index: 100; }
-  .modal-mask.open { display: flex; }
-  .modal { width: 420px; max-width: 92vw; background: var(--bg, #fff); border-radius: 12px;
-           padding: 28px 26px; box-shadow: 0 12px 40px rgba(0,0,0,.22); position: relative; }
-  .modal h3 { margin: 0 0 18px; }
-  .modal .close { display: inline-flex; align-items: center; justify-content: center; position: absolute; top: 14px; right: 16px; font-size: 18px; color: var(--muted);
-                  cursor: pointer; background: none; border: none; padding: 4px; }
-  .pwd-row { display: flex; gap: 10px; align-items: flex-end; }
-  .pwd-row > div { flex: 1; }
-  .pwd-row .btn { margin: 0; padding: 9px 12px; font-size: 13px; white-space: nowrap; }
-  @media (max-width: 760px) { .pwd-row { flex-direction: column; align-items: stretch; } }
-</style>
 </head>
 <body>
 <header class="navbar">
-  <a class="logo" href="/">NM Account · 管理后台</a>
-  <nav id="nav-right"></nav>
+  <a class="logo" href="/">NM Account</a>
+  <div class="navbar-right">
+    <div data-theme-switcher></div>
+    <nav id="nav-right"></nav>
+  </div>
 </header>
 
 <main class="container">
   <div id="app"></div>
 </main>
-
 <script src="/app.js?v=20270102-1"></script>
 <script src="/vendor/vue.runtime.global.prod.js?v=20261128-3"></script>
 <script src="/js/admin-app.js?v=20270102-1"></script>

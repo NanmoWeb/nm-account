@@ -1,11 +1,22 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>OAuth 回调</title></head>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OAuth 回调 · NM Account</title>
+<link rel="icon" href="/img/favicon.ico">
+<script src="/theme.js?v=20270102-1"></script>
+<link rel="stylesheet" href="/style.css?v=20270102-1">
+</head>
 <body>
-<h3>OAuth 授权回调</h3>
-<p>授权码与状态参数如下（演示页，实际由客户端应用处理）：</p>
-<pre id="out"></pre>
-<a href="/">返回主页</a>
+<main class="container" style="max-width:640px;">
+  <div class="card">
+    <h3 class="card-title">OAuth 授权回调</h3>
+    <p class="card-desc" style="margin-bottom:12px;">授权码与状态参数如下（演示页，实际由客户端应用处理）：</p>
+    <pre id="out" style="white-space:pre-wrap;word-break:break-all;font-family:var(--nm-font-family-mono);font-size:13px;background:var(--nm-color-surface-subtle);border:1px solid var(--nm-color-border);border-radius:var(--nm-radius-md);padding:12px;"></pre>
+    <a class="btn ghost" style="margin-top:16px;" href="/">返回主页</a>
+  </div>
+</main>
 <script>
   document.getElementById('out').textContent = location.search;
 </script>

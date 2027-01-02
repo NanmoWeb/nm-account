@@ -84,8 +84,7 @@
       function showCapUnsupported() {
         if (!captchaBox.value || capNotice) return;
         const notice = document.createElement('div');
-        notice.style.cssText = 'margin-top:8px;font-size:12px;line-height:1.6;color:#b42318;'
-          + 'background:#fef3f2;border:1px solid #fecdca;border-radius:8px;padding:8px 10px;';
+        notice.className = 'cap-notice';
         notice.textContent = '当前浏览器环境无法完成人机验证（可能禁用了 WebAssembly / Worker，'
           + '或为无头、自动化浏览器）。请使用 Chrome、Edge、Firefox、Safari 等常规浏览器重试。';
         captchaBox.value.appendChild(notice);
@@ -219,10 +218,10 @@
       const labelled = (label, input) => [h('label', null, label), input];
 
       if (done.show) {
-        return h('div', { class: 'reg-card' }, [
-          h('div', { class: 'logo' }, 'NM Account'),
-          h('div', { class: 'sub' }, '注册申请已提交'),
-          h('div', { class: 'apply-note' }, '请保存下方查询码，凭码可查询审核状态'),
+        return h('div', { class: 'auth-card reg-card' }, [
+          h('h1', { class: 'auth-title' }, '注册申请已提交'),
+          h('p', { class: 'auth-sub' }, '请保存下方查询码，凭码可查询审核状态'),
+          h('div', { class: 'apply-note' }, '查询码'),
           h('button', {
             class: 'apply-code',
             type: 'button',
@@ -331,9 +330,9 @@
         h('button', { class: 'btn', type: 'submit' }, '注 册')
       ]);
 
-      return () => h('div', { class: 'reg-card' }, [
-        h('div', { class: 'logo' }, 'NM Account'),
-        h('div', { class: 'sub' }, '创建您的账号'),
+      return () => h('div', { class: 'auth-card reg-card' }, [
+        h('h1', { class: 'auth-title' }, '创建您的账号'),
+        h('p', { class: 'auth-sub' }, '填写以下信息注册 NM Account'),
         tabs(),
         mode.value === 'pilot' ? pilotForm() : schoolForm(),
 

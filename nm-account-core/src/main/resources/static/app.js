@@ -1,4 +1,4 @@
-/* NM Account 前端共享脚本：会话感知导航栏 + 通知中心 + 通用工具 */
+/* NM Account 前端共享脚本：会话感知导航栏（含用户菜单）+ 通用工具 */
 async function fetchMe() {
   try {
     const res = await fetch('/api/me');
@@ -18,22 +18,122 @@ const ICO_CHECK = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="curr
 const ICO_REFRESH = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`;
 const ICO_X = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
 
+/* 全局关闭用户菜单（事件委托，只绑定一次） */
+document.addEventListener('click', function () {
+  document.querySelectorAll('.nav-user .user-menu:not([hidden])').forEach(function (m) {
+    m.hidden = true;
+    var chip = m.parentNode && m.parentNode.querySelector('.user-chip');
+    if (chip) chip.setAttribute('aria-expanded', 'false');
+  });
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape') return;
+  document.querySelectorAll('.nav-user .user-menu:not([hidden])').forEach(function (m) {
+    m.hidden = true;
+    var chip = m.parentNode && m.parentNode.querySelector('.user-chip');
+    if (chip) chip.setAttribute('aria-expanded', 'false');
+  });
+});
+
 function renderNavbar(me) {
   const el = document.getElementById('nav-right');
   if (!el) return;
+  el.innerHTML = '';
+
   if (!me) {
-    el.innerHTML = `<a href="/status">查询审批状态</a><a href="/login.html">登录</a><a href="/register.html" class="btn">注册</a>`;
+    const status = document.createElement('a');
+    status.href = '/status';
+    status.textContent = '查询审批状态';
+    const login = document.createElement('a');
+    login.href = '/login.html';
+    login.textContent = '登录';
+    const register = document.createElement('a');
+    register.href = '/register.html';
+    register.className = 'btn';
+    register.textContent = '注册';
+    el.appendChild(status);
+    el.appendChild(login);
+    el.appendChild(register);
     return;
   }
+
+  /* 通知中心铃铛 */
   const unread = me.unread_notifications || 0;
-  el.innerHTML = `
-    <a href="/profile.html">账号中心</a>
-    ${me.role === 'admin' ? '<a href="/admin.html">管理后台</a>' : ''}
-    <button type="button" class="nav-bell" aria-label="通知中心" title="通知中心" onclick="openNotifications()">
-      ${ICO_BELL}${unread > 0 ? `<span class="nav-bell-dot">${unread > 9 ? '9+' : unread}</span>` : ''}
-    </button>
-    <span class="nav-user">${escHtml(me.username)}</span>
-    <a href="javascript:void(0)" onclick="logout()">退出</a>`;
+  const bell = document.createElement('button');
+  bell.type = 'button';
+  bell.className = 'nav-bell';
+  bell.title = '通知中心';
+  bell.setAttribute('aria-label', '通知中心');
+  bell.innerHTML = ICO_BELL + (unread > 0 ? `<span class="nav-bell-dot">${unread > 9 ? '9+' : unread}</span>` : '');
+  bell.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (typeof openNotifications === 'function') openNotifications();
+  });
+  el.appendChild(bell);
+
+  /* 用户菜单 */
+  const wrap = document.createElement('div');
+  wrap.className = 'nav-user';
+
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'user-chip';
+  chip.id = 'nm-user-chip';
+  chip.setAttribute('aria-haspopup', 'menu');
+  chip.setAttribute('aria-expanded', 'false');
+
+  const avatar = document.createElement('span');
+  avatar.className = 'user-avatar';
+  avatar.setAttribute('aria-hidden', 'true');
+  avatar.textContent = String(me.username || '?').substring(0, 1).toUpperCase();
+
+  const name = document.createElement('span');
+  name.className = 'user-name';
+  name.textContent = me.username || '';
+
+  const caret = document.createElement('span');
+  caret.className = 'caret';
+  caret.setAttribute('aria-hidden', 'true');
+  caret.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+
+  chip.appendChild(avatar);
+  chip.appendChild(name);
+  chip.appendChild(caret);
+
+  const menu = document.createElement('div');
+  menu.className = 'user-menu';
+  menu.id = 'nm-user-menu';
+  menu.setAttribute('role', 'menu');
+  menu.hidden = true;
+
+  const item = (label, attrs) => {
+    const a = document.createElement(attrs && attrs.href ? 'a' : 'button');
+    a.className = 'user-menu-item';
+    a.setAttribute('role', 'menuitem');
+    if (attrs && attrs.href) a.href = attrs.href; else a.type = 'button';
+    if (attrs && attrs.onClick) a.addEventListener('click', attrs.onClick);
+    a.textContent = label;
+    return a;
+  };
+
+  menu.appendChild(item('账号中心', { href: '/profile.html' }));
+  if (me.role === 'admin') menu.appendChild(item('管理后台', { href: '/admin.html' }));
+  const sep = document.createElement('div');
+  sep.className = 'user-menu-sep';
+  menu.appendChild(sep);
+  menu.appendChild(item('退出登录', { onClick: logout }));
+
+  chip.addEventListener('click', function (e) {
+    e.stopPropagation();
+    const open = menu.hidden;
+    menu.hidden = !open;
+    chip.setAttribute('aria-expanded', String(open));
+  });
+  menu.addEventListener('click', function (e) { e.stopPropagation(); });
+
+  wrap.appendChild(chip);
+  wrap.appendChild(menu);
+  el.appendChild(wrap);
 }
 
 async function logout() {
